@@ -254,7 +254,7 @@ async def telegram_publish_due():
     while True:
         try:
             with SessionLocal() as db:
-                due=db.scalars(select(ScheduledPost).where(ScheduledPost.status=="queued",ScheduledPost.scheduled_at<=datetime.now(timezone.utc)).order_by(ScheduledPost.scheduled_at).limit(10)).all()
+                due=db.scalars(select(ScheduledPost).where(ScheduledPost.status=="queued",ScheduledPost.scheduled_at<=datetime.now(timezone.utc)).order_by(ScheduledPost.scheduled_at).limit(1)).all()
                 for post in due:
                     group=db.get(Group,post.group_id)
                     if not group:
