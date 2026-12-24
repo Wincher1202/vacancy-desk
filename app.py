@@ -1,4 +1,4 @@
-import os, secrets, hashlib, hmac, csv, io, asyncio
+import os, secrets, hashlib, hmac, csv, io, asyncio, re
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 import httpx
@@ -210,18 +210,27 @@ def add_group(request:Request,title:str=Form(""),folder:str=Form("Мої гру�
     db.add(Group(user_id=u.id,title=title.strip()[:120] or p.path.strip("/") or "Telegram group",folder=folder.strip()[:40] or "Мої групи",url=url));db.commit()
     return RedirectResponse("/dashboard#groups",303)
 @app.post("/groups/import")
-async def import_groups(request:Request,csrf:str=Form(...),file:UploadFile=File(...),db:Session=Depends(db_dep)):
+async def import_groups(request:Request,csrf:str=Form(...),links_text:str=Form(""),file:UploadFile|None=File(None),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
     if not csrf_valid(csrf,s):raise HTTPException(403)
-    if file.size and file.size>1024*1024:raise HTTPException(413,"File too large")
-    raw=(await file.read()).decode("utf-8-sig",errors="ignore")
+    raw=links_text or ""
+    if file is not None:
+        if file.size and file.size>1024*1024:raise HTTPException(413,"File too large")
+        raw += "\\n" + (await file.read()).decode("utf-8-sig",errors="ignore")
+    # Extract each Telegram link independently, including links pasted on one line.
+    links=re.findall(r"https?://(?:www\\.)?t\\.me/[A-Za-z0-9_+/-]+",raw,re.IGNORECASE)
     added=0
-    for line in raw.splitlines():
-        val=line.strip().split()[0] if line.strip() else ""
+    for val in dict.fromkeys(link.rstrip("/") if not link.rstrip("/").endswith("joinchat") else link for link in links):
         p=urlparse(val)
-        if p.scheme in ("https","http") and p.netloc in ("t.me","www.t.me"):
-            exists=db.scalar(select(Group).where(Group.user_id==u.id,Group.url==val))
-            if not exists:db.add(Group(user_id=u.id,title=p.path.strip("/") or "Telegram group",folder="Імпортовані",url=val));added+=1
+        path=p.path.strip("/")
+        if not path:continue
+        private=path.startswith("+") or path.startswith("joinchat/")
+        exists=db.scalar(select(Group).where(Group.user_id==u.id,Group.url==val))
+        if not exists:
+            db.add(Group(user_id=u.id,title=path.split("/")[-1][:120] or "Telegram group",
+                folder="Приватні — перевірити вручну" if private else "Імпортовані",
+                url=val))
+            added+=1
     db.commit()
     return RedirectResponse(f"/dashboard?imported={added}#groups",303)
 @app.post("/groups/{gid}/check")
@@ -294,17 +303,12 @@ def del_draft(did:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_d
     return RedirectResponse("/dashboard#drafts",303)
 
 @app.post("/posts")
-def create_post(request:Request,group_ids:list[int]=Form([]),title:str=Form(...),body:str=Form(...),scheduled_at:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
+def create_post(request:Request,group_id:int=Form(...),title:str=Form(...),body:str=Form(...),scheduled_at:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
     if not csrf_valid(csrf,s):raise HTTPException(403)
-    selected=list(dict.fromkeys(group_ids))
-    if not selected:raise HTTPException(400,"Оберіть хоча б одну групу")
-    if len(selected)>100:raise HTTPException(400,"За одну кампанію можна вибрати не більше 100 груп")
-    groups=db.scalars(select(Group).where(Group.id.in_(selected),Group.user_id==u.id)).all()
-    if len(groups)!=len(selected):raise HTTPException(404,"Одна або декілька груп не знайдені")
-    # Only groups the user has explicitly marked as permission-confirmed can be targeted.
-    not_confirmed=[g.title for g in groups if not g.permission_checked]
-    if not_confirmed:raise HTTPException(400,"Спочатку підтвердіть правила та дозвіл на публікацію для всіх вибраних груп")
+    group=db.scalar(select(Group).where(Group.id==group_id,Group.user_id==u.id))
+    if not group:raise HTTPException(404,"Групу не знайдено")
+    if not group.permission_checked:raise HTTPException(400,"Спочатку перевірте доступ бота та дозвіл на публікацію")
     if not body.strip() or len(body)>3900:raise HTTPException(400,"Текст має бути від 1 до 3900 символів")
     try:
         dt=datetime.fromisoformat(scheduled_at)
@@ -312,8 +316,7 @@ def create_post(request:Request,group_ids:list[int]=Form([]),title:str=Form(...)
         dt=dt.astimezone(timezone.utc)
     except Exception:raise HTTPException(400,"Некоректна дата публікації")
     if dt<=datetime.now(timezone.utc):raise HTTPException(400,"Оберіть час у майбутньому")
-    for group in groups:
-        db.add(ScheduledPost(user_id=u.id,group_id=group.id,title=title.strip()[:160] or "Вакансія",body=body.strip(),scheduled_at=dt,status="queued"))
+    db.add(ScheduledPost(user_id=u.id,group_id=group.id,title=title.strip()[:160] or "Вакансія",body=body.strip(),scheduled_at=dt,status="queued"))
     db.commit()
     return RedirectResponse("/dashboard#schedule",303)
 
