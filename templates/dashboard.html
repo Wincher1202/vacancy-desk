@@ -1,63 +1,19 @@
 {% extends "base.html" %}{% block content %}
-<div class="app-shell">
-  <aside class="nav-rail">
-    <a class="nav-brand" href="/dashboard"><span class="brand-mark">V</span><span><b>VACANCY</b><small>DESK</small></span></a>
-    <div class="nav-caption">WORKSPACE</div>
-    <a class="nav-link active" href="#publish"><span>✦</span> Створити публікацію</a>
-    <a class="nav-link" href="#groups"><span>▤</span> Мої Telegram-групи</a>
-    <a class="nav-link" href="#history"><span>◷</span> Історія</a>
-    {% if user.is_admin %}<a class="nav-link" href="/admin"><span>⚙</span> Адмін-панель</a>{% endif %}
-    <div class="nav-spacer"></div>
-    <div class="account-chip"><span class="account-avatar">{{user.email[:1]|upper}}</span><span><b>Мій акаунт</b><small>{{user.email}}</small></span></div>
-    <form action="/logout" method="post"><input type="hidden" name="csrf" value="{{session.csrf_token}}"><button class="nav-logout">Вийти з акаунта</button></form>
-  </aside>
-  <main class="workspace">
-    <header class="workspace-top"><div><span class="crumb">WORKSPACE / OVERVIEW</span><h1>Керування публікаціями</h1><p>Підготуй вакансію та заплануй її для груп, де публікації дозволені.</p></div><div class="free-pill"><i></i> Безкоштовний тариф</div></header>
-    <div class="metric-strip">
-      <div class="metric"><span>Додано груп</span><b>{{groups|length}}</b></div>
-      <div class="metric"><span>Доступ бота підтверджено</span><b>{{groups|selectattr('permission_checked')|list|length}}</b></div>
-      <div class="metric"><span>Публікацій в історії</span><b>{{posts|length}}</b></div>
-    </div>
-    {% if request.query_params.get('imported') %}<div class="flash">Імпорт завершено. Нових посилань: {{request.query_params.get('imported')}}.</div>{% endif %}
-    {% if request.query_params.get('group_check') %}<div class="flash">{% set result=request.query_params.get('group_check') %}{% if result=='ok' %}Telegram підтвердив права адміністратора бота.{% elif result=='not_configured' %}Бот ще не налаштований адміністратором сервісу.{% elif result=='private_link' %}Приватне запрошення збережено. Перевір його вручну.{% elif result=='bot_not_admin' %}Бот не є адміністратором цієї групи.{% elif result=='no_post_rights' %}У бота немає права публікації.{% else %}Не вдалося перевірити доступ. Перевір посилання та налаштування.{% endif %}</div>{% endif %}
-    <div class="content-grid">
-      <section class="surface composer" id="publish">
-        <div class="section-heading"><div><span class="step-tag">01 / ПУБЛІКАЦІЯ</span><h2>Нова вакансія</h2><p>Одна публікація — одна вибрана група.</p></div><span class="section-icon">✎</span></div>
-        <form method="post" action="/posts" class="publish-form">
-          <input type="hidden" name="csrf" value="{{session.csrf_token}}">
-          <label>Куди публікувати?</label>
-          <select name="group_id" required><option value="">Вибери групу з підтвердженим доступом</option>{% for g in groups if g.permission_checked %}<option value="{{g.id}}">{{g.title}} · {{g.url}}</option>{% endfor %}</select>
-          <label>Заголовок вакансії</label><input name="title" maxlength="160" placeholder="Наприклад: Менеджер з продажу" required>
-          <label>Текст оголошення</label><textarea name="body" rows="8" maxlength="3900" placeholder="Опиши роботу, вимоги, умови, оплату та спосіб зв’язку. Публікуй лише оголошення, дозволені правилами групи." required></textarea>
-          <div class="form-foot"><div><label>Дата та час (Київ)</label><input type="datetime-local" name="scheduled_at" required></div><button class="action-button" {% if not groups|selectattr('permission_checked')|list %}disabled{% endif %}>Запланувати публікацію <span>→</span></button></div>
-          {% if not groups|selectattr('permission_checked')|list %}<p class="helper">Спочатку додай групу та перевір, що бот має право публікувати в ній.</p>{% endif %}
-        </form>
-      </section>
-      <section class="surface telegram-panel" id="groups">
-        <div class="section-heading"><div><span class="step-tag">02 / TELEGRAM</span><h2>Мої групи</h2><p>Тут зберігаються твої посилання та статус доступу.</p></div><span class="section-icon">◎</span></div>
-        <div class="telegram-note"><b>Як підключити Telegram</b><p>Не вводь пароль або код входу від особистого Telegram. Для публікацій використовується бот, якого потрібно додати адміністратором лише в групи, де тобі дозволено розміщувати вакансії.</p></div>
-        <form method="post" action="/groups/import" enctype="multipart/form-data" class="import-form">
-          <input type="hidden" name="csrf" value="{{session.csrf_token}}">
-          <label>Встав список посилань t.me</label>
-          <textarea name="links_text" rows="5" placeholder="Встав сюди список посилань. Можна вставити одразу багато рядків."></textarea>
-          <div class="import-actions"><label class="file-pick">＋ TXT-файл<input type="file" name="file" accept=".txt"></label><button class="outline-button">Імпортувати посилання</button></div>
-        </form>
-        <div class="group-list">
-          {% for folder_name, folder_groups in groups|groupby("folder") %}
-            <div class="group-folder">{{folder_name}} <span>{{folder_groups|length}}</span></div>
-            {% for g in folder_groups %}
-            <div class="group-row"><div class="group-copy"><b>{{g.title}}</b><a href="{{g.url}}" target="_blank" rel="noopener">{{g.url}}</a><small class="{% if g.permission_checked %}verified{% endif %}">{% if g.permission_checked %}● Доступ бота перевірено{% else %}○ Потрібна перевірка{% endif %}</small></div><div class="group-actions"><form method="post" action="/groups/{{g.id}}/check"><input type="hidden" name="csrf" value="{{session.csrf_token}}"><button class="mini-button">Перевірити</button></form><form method="post" action="/groups/{{g.id}}/delete"><input type="hidden" name="csrf" value="{{session.csrf_token}}"><button class="mini-button delete-button">×</button></form></div></div>
-            {% endfor %}
-          {% endfor %}
-          {% if not groups %}<div class="empty-state">Список груп порожній. Встав посилання вище, щоб додати їх.</div>{% endif %}
-        </div>
-      </section>
-    </div>
-    <section class="surface history-panel" id="history">
-      <div class="section-heading"><div><span class="step-tag">03 / ІСТОРІЯ</span><h2>Публікації</h2><p>Статус запланованих і завершених оголошень.</p></div></div>
-      <div class="history-list">{% for p in posts %}<div class="history-row"><div class="history-main"><b>{{p.title}}</b><small>{{p.scheduled_at|kyiv_time}} · {{p.status}}</small><p>{{p.result or p.body[:180]}}</p></div>{% if p.status=='queued' %}<form method="post" action="/posts/{{p.id}}/cancel"><input type="hidden" name="csrf" value="{{session.csrf_token}}"><button class="mini-button delete-button">Скасувати</button></form>{% endif %}</div>{% else %}<div class="empty-state">Поки немає запланованих публікацій.</div>{% endfor %}</div>
-    </section>
-    <footer class="workspace-footer">VACANCY DESK <span>Інструмент для керування дозволеними публікаціями вакансій</span></footer>
-  </main>
-</div>
-{% endblock %}
+<div class="app-layout"><aside class="sidebar">{% set active='dashboard' %}{% set nav_chat_count=groups|length %}{% include "partials/nav.html" %}</aside><main class="main-area">
+<header class="topbar"><div><div class="breadcrumb">РАБОЧЕЕ ПРОСТРАНСТВО <span>/</span> ОБЗОР</div><h1>Добро пожаловать{% if user.display_name %}, {{user.display_name}}{% endif %}</h1><p>Создавай объявления и управляй запланированными публикациями.</p></div><a class="top-profile" href="/profile"><span class="user-avatar">{{(user.display_name or user.email)[:1]|upper}}</span><span><b>Аккаунт</b><small>Настройки профиля</small></span><span class="arrow">↗</span></a></header>
+{% if request.query_params.get('created') %}<div class="alert success">Кампания создана. Публикации добавлены в очередь для {{request.query_params.get('created')}} чатов.</div>{% endif %}
+<section class="stats-grid">
+<article class="stat-card"><div class="stat-head"><span>Мои чаты</span><span class="stat-icon purple">▤</span></div><strong>{{groups|length}}</strong><small>В личном списке</small></article>
+<article class="stat-card"><div class="stat-head"><span>Готовы к публикации</span><span class="stat-icon green">✓</span></div><strong>{{groups|selectattr('permission_checked')|list|length}}</strong><small>Права бота подтверждены</small></article>
+<article class="stat-card"><div class="stat-head"><span>В очереди</span><span class="stat-icon orange">◷</span></div><strong>{{posts|selectattr('status','equalto','queued')|list|length}}</strong><small>Ожидают времени отправки</small></article>
+<article class="stat-card"><div class="stat-head"><span>Опубликовано</span><span class="stat-icon blue">↗</span></div><strong>{{posts|selectattr('status','equalto','published')|list|length}}</strong><small>Успешные отправки</small></article></section>
+<section class="workspace-grid"><article class="panel campaign-panel"><div class="panel-heading"><div><span class="eyebrow">НОВАЯ КАМПАНИЯ</span><h2>Создать публикацию</h2><p>Один текст можно запланировать сразу для нескольких разрешённых чатов.</p></div><span class="heading-icon">✎</span></div>
+<form method="post" action="/posts" class="campaign-form"><input type="hidden" name="csrf" value="{{session.csrf_token}}"><label>Название кампании</label><input name="title" maxlength="160" placeholder="Например: Вакансия — менеджер по продажам" required><label>Текст объявления</label><textarea name="body" rows="7" maxlength="3900" placeholder="Опиши вакансию, условия, требования, оплату и способ связи..." required></textarea><div class="form-hint">Проверяй текст и правила каждого чата перед отправкой. Максимум 10 чатов в одной кампании.</div>
+<div class="target-heading"><div><b>Куда отправить?</b><small>Выбери чаты с подтверждёнными правами бота</small></div><a href="/chats">Управлять чатами ↗</a></div><div class="target-picker">{% for g in groups if g.permission_checked %}<label class="target-check"><input type="checkbox" name="group_ids" value="{{g.id}}"><span class="fake-check"></span><span class="target-name"><b>{{g.title}}</b><small>{{g.url}}</small></span><span class="ready-label">ГОТОВ</span></label>{% else %}<div class="empty-inline">Пока нет чатов с подтверждёнными правами. Добавь чат и проверь бота в разделе «Мои чаты».</div>{% endfor %}</div>
+<div class="schedule-row"><div class="schedule-field"><label>Дата и время публикации</label><input type="datetime-local" name="scheduled_at" required></div><button class="primary-button" {% if not groups|selectattr('permission_checked')|list %}disabled{% endif %}>Добавить в расписание <span>→</span></button></div></form></article>
+<article class="panel side-panel"><div class="panel-heading compact"><div><span class="eyebrow">БЫСТРЫЙ ДОСТУП</span><h2>Управление</h2><p>Основные разделы платформы.</p></div></div>
+<a class="shortcut-card" href="/chats"><span class="shortcut-icon violet">▤</span><span><b>Мои Telegram-чаты</b><small>Добавить, импортировать и проверить права</small></span><i>↗</i></a><a class="shortcut-card" href="/profile"><span class="shortcut-icon mint">◉</span><span><b>Профиль и безопасность</b><small>Данные аккаунта и смена пароля</small></span><i>↗</i></a>
+<div class="integration-card"><div class="integration-top"><span class="telegram-logo">➤</span><span class="integration-state">ЭТАП ПОДКЛЮЧЕНИЯ</span></div><b>Telegram Bot API</b><p>Подключение бота будет отдельным шагом. Пароль и коды личного Telegram здесь не нужны.</p><span class="integration-link">Интеграция через официального бота</span></div></article></section>
+<section class="panel history-panel" id="schedule"><div class="panel-heading history-heading"><div><span class="eyebrow">АКТИВНОСТЬ</span><h2>Расписание и история</h2><p>Каждая строка — отправка в отдельный выбранный чат.</p></div><span class="history-total">{{posts|length}} записей</span></div>
+<div class="table-wrap"><table class="history-table"><thead><tr><th>КАМПАНИЯ</th><th>ЧАТ</th><th>ДАТА И ВРЕМЯ</th><th>СТАТУС</th><th></th></tr></thead><tbody>{% for p in posts %}<tr><td><b>{{p.title}}</b><small>{{p.body[:90]}}</small></td><td><span class="chat-name">Чат #{{p.group_id}}</span></td><td>{{p.scheduled_at|kyiv_time}}</td><td><span class="status-pill {{p.status}}">{% if p.status=='queued' %}В очереди{% elif p.status=='published' %}Опубликовано{% elif p.status=='failed' %}Ошибка{% else %}Отменено{% endif %}</span>{% if p.result %}<small class="result-note">{{p.result}}</small>{% endif %}</td><td>{% if p.status=='queued' %}<form method="post" action="/posts/{{p.id}}/cancel"><input type="hidden" name="csrf" value="{{session.csrf_token}}"><button class="text-action">Отменить</button></form>{% endif %}</td></tr>{% else %}<tr><td colspan="5" class="empty-table">Пока нет публикаций. Создай первую кампанию выше.</td></tr>{% endfor %}</tbody></table></div></section>
+<footer class="page-footer">VACANCY DESK <span>·</span> ТВОЁ РАБОЧЕЕ ПРОСТРАНСТВО</footer></main></div>{% endblock %}
