@@ -345,40 +345,67 @@ def cancel_post(pid:int,request:Request,csrf:str=Form(...),db:Session=Depends(db
     return RedirectResponse("/dashboard#schedule",303)
 
 async def publish_due_posts():
-    """Publish scheduled posts through Telegram Bot API to explicitly authorized chats."""
+    """Publish only authorized jobs, claiming each row before contacting Telegram."""
     while True:
         try:
             token=os.getenv("TELEGRAM_BOT_TOKEN","").strip()
             if token:
+                now=datetime.now(timezone.utc)
+                with SessionLocal() as db:
+                    # Ambiguous jobs are stopped, not resent: Telegram may already have accepted them.
+                    stale=db.scalars(select(ScheduledPost).where(ScheduledPost.status=="sending", ScheduledPost.sending_started_at < now-timedelta(minutes=10))).all()
+                    for item in stale:
+                        item.status="failed"
+                        item.result="Результат отправки не подтверждён после сбоя. Проверь чат вручную; автоматического повтора не будет."
+                        add_notification(db,item.user_id,"Проверь результат публикации вручную.","/dashboard#schedule")
+                    if stale: db.commit()
+                    due_ids=db.scalars(select(ScheduledPost.id).where(ScheduledPost.status=="queued",ScheduledPost.scheduled_at<=now).order_by(ScheduledPost.scheduled_at).limit(20)).all()
                 async with httpx.AsyncClient(timeout=20) as client:
-                    with SessionLocal() as db:
-                        due=db.scalars(select(ScheduledPost).where(ScheduledPost.status=="queued",ScheduledPost.scheduled_at<=datetime.now(timezone.utc)).order_by(ScheduledPost.scheduled_at).limit(20)).all()
-                        for post in due:
-                            group=db.get(Group,post.group_id)
-                            if not group or not group.permission_checked:
-                                post.status="failed";post.result="Чат не найден или разрешение не подтверждено.";continue
+                    for post_id in due_ids:
+                        with SessionLocal() as db:
+                            claim=db.execute(update(ScheduledPost).where(ScheduledPost.id==post_id,ScheduledPost.status=="queued").values(status="sending",sending_started_at=datetime.now(timezone.utc)))
+                            db.commit()
+                            if claim.rowcount != 1: continue
+                            post=db.get(ScheduledPost,post_id)
+                            group=db.get(Group,post.group_id) if post else None
+                            if not post: continue
+                            user_id=post.user_id
+                            if not group or group.user_id!=user_id or not group.permission_checked:
+                                post.status="failed"; post.result="Чат не найден или разрешение администратора не подтверждено."
+                                add_notification(db,user_id,"Публикация остановлена: проверь чат и разрешение.","/dashboard#schedule"); db.commit(); continue
                             chat_id=(group.telegram_chat_id or "").strip()
                             if not chat_id:
                                 path=urlparse(group.url).path.strip("/")
-                                if path and "/" not in path and not path.startswith(("+","joinchat","c/")):
-                                    chat_id="@"+path
+                                if path and "/" not in path and not path.startswith(("+","joinchat","c/")): chat_id="@"+path
+                            title=post.title; body=post.body; group_title=group.title
                             if not chat_id:
-                                post.status="failed";post.result="Для приватного чата укажи числовой Telegram Chat ID.";continue
-                            try:
-                                response=await client.post(f"https://api.telegram.org/bot{token}/sendMessage",json={"chat_id":chat_id,"text":post.body,"disable_web_page_preview":True})
-                                payload=response.json()
+                                post.status="failed"; post.result="Для приватного чата укажи числовой Telegram Chat ID."
+                                add_notification(db,user_id,"Не удалось определить Chat ID.","/dashboard#schedule"); db.commit(); continue
+                        try:
+                            response=await client.post(f"https://api.telegram.org/bot{token}/sendMessage",json={"chat_id":chat_id,"text":body,"disable_web_page_preview":True})
+                            payload=response.json()
+                            with SessionLocal() as db:
+                                post=db.get(ScheduledPost,post_id)
+                                if not post or post.status!="sending": continue
                                 if response.is_success and payload.get("ok"):
-                                    post.status="published";post.result="Автоматически опубликовано ботом VACANCY DESK."
-                                    add_notification(db,post.user_id,f"Вакансия «{post.title}» опубликована в {group.title}.","/dashboard#schedule")
+                                    sent=(payload.get("result") or {})
+                                    post.status="published"; post.telegram_message_id=str(sent.get("message_id") or "") or None
+                                    post.result="Автоматически опубликовано ботом VACANCY DESK."
+                                    add_notification(db,user_id,f"Вакансия «{title}» опубликована в {group_title}.","/dashboard#schedule")
                                 else:
-                                    post.status="failed";post.result=("Telegram: "+str(payload.get("description","ошибка API")))[:500]
-                                    add_notification(db,post.user_id,f"Не удалось опубликовать «{post.title}» в {group.title}.","/dashboard#schedule")
-                            except Exception as exc:
-                                post.status="failed";post.result=("Ошибка соединения: "+str(exc))[:500]
-                        if due: db.commit()
+                                    post.status="failed"; post.result=("Telegram: "+str(payload.get("description","ошибка API")))[:500]
+                                    add_notification(db,user_id,f"Не удалось опубликовать «{title}» в {group_title}.","/dashboard#schedule")
+                                db.commit()
+                        except Exception as exc:
+                            with SessionLocal() as db:
+                                post=db.get(ScheduledPost,post_id)
+                                if post and post.status=="sending":
+                                    post.status="failed"; post.result=("Не подтверждён ответ Telegram; проверь чат вручную. "+str(exc))[:500]
+                                    add_notification(db,user_id,"Не удалось подтвердить результат публикации. Проверь чат вручную.","/dashboard#schedule"); db.commit()
+                        await asyncio.sleep(1)
         except Exception:
             pass
-        await asyncio.sleep(10)
+        await asyncio.sleep(5)
 
 @app.on_event("startup")
 async def start_telegram_scheduler():
