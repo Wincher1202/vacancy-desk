@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block content %}
 <div class="app-layout">
-  <aside class="sidebar">{% set active='profile' %}{% set nav_chat_count=0 %}{% include "partials/nav.html" %}</aside>
+  <aside class="sidebar">{% set active='profile' %}{% set nav_chat_count=nav_chat_count|default(0) %}{% include "partials/nav.html" %}</aside>
   <main class="main-area">
     <header class="topbar"><div><div class="breadcrumb">РАБОЧЕЕ ПРОСТРАНСТВО <span>/</span> ПРОФИЛЬ</div><h1>Настройки аккаунта</h1><p>Управляй личными данными и безопасностью входа.</p></div></header>
     {% if request.query_params.get('saved') %}<div class="alert success">Данные профиля сохранены.</div>{% endif %}{% if request.query_params.get('password_changed') %}<div class="alert success">Пароль успешно изменён.</div>{% endif %}{% if password_error %}<div class="alert error">{{password_error}}</div>{% endif %}
