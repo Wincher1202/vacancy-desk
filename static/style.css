@@ -7,3 +7,5 @@
 .notification-row.unread{background:#192d49;border-radius:10px;padding:12px;margin:7px 0;border:1px solid #49638a}.notification-row a{color:#a9c1ff;white-space:nowrap}.profile span{min-width:0;overflow-wrap:anywhere}.profile span small{display:block;color:#91a5c5;font-size:10px}button:disabled{opacity:.45;cursor:not-allowed}
 
 .folder-heading{font-size:12px;letter-spacing:.8px;text-transform:uppercase;color:#9db5e5;margin:18px 0 4px;padding:7px 9px;border-bottom:1px solid #2a3e5d}.folder-heading:first-child{margin-top:8px}
+
+select{width:100%;padding:12px 13px;border-radius:10px;border:1px solid #344a6c;background:#0a1425;color:#eff4ff;font:inherit}.paste-import{padding:14px;background:#101d32;border:1px solid #2a3e5d;border-radius:12px}.paste-import textarea{min-height:140px}.paste-import input[type=file]{padding:9px}
