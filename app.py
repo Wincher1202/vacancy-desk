@@ -211,11 +211,17 @@ def del_draft(did:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_d
     return RedirectResponse("/dashboard#drafts",303)
 
 @app.post("/posts")
-def create_post(request:Request,group_id:int=Form(...),title:str=Form(...),body:str=Form(...),scheduled_at:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
+def create_post(request:Request,group_ids:list[int]=Form([]),title:str=Form(...),body:str=Form(...),scheduled_at:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
     if not csrf_valid(csrf,s):raise HTTPException(403)
-    group=db.scalar(select(Group).where(Group.id==group_id,Group.user_id==u.id))
-    if not group:raise HTTPException(404,"Групу не знайдено")
+    selected=list(dict.fromkeys(group_ids))
+    if not selected:raise HTTPException(400,"Оберіть хоча б одну групу")
+    if len(selected)>100:raise HTTPException(400,"За одну кампанію можна вибрати не більше 100 груп")
+    groups=db.scalars(select(Group).where(Group.id.in_(selected),Group.user_id==u.id)).all()
+    if len(groups)!=len(selected):raise HTTPException(404,"Одна або декілька груп не знайдені")
+    # Only groups the user has explicitly marked as permission-confirmed can be targeted.
+    not_confirmed=[g.title for g in groups if not g.permission_checked]
+    if not_confirmed:raise HTTPException(400,"Спочатку підтвердіть правила та дозвіл на публікацію для всіх вибраних груп")
     if not body.strip() or len(body)>3900:raise HTTPException(400,"Текст має бути від 1 до 3900 символів")
     try:
         dt=datetime.fromisoformat(scheduled_at)
@@ -223,7 +229,8 @@ def create_post(request:Request,group_id:int=Form(...),title:str=Form(...),body:
         dt=dt.astimezone(timezone.utc)
     except Exception:raise HTTPException(400,"Некоректна дата публікації")
     if dt<=datetime.now(timezone.utc):raise HTTPException(400,"Оберіть час у майбутньому")
-    db.add(ScheduledPost(user_id=u.id,group_id=group.id,title=title.strip()[:160] or "Вакансія",body=body.strip(),scheduled_at=dt,status="queued"))
+    for group in groups:
+        db.add(ScheduledPost(user_id=u.id,group_id=group.id,title=title.strip()[:160] or "Вакансія",body=body.strip(),scheduled_at=dt,status="queued"))
     db.commit()
     return RedirectResponse("/dashboard#schedule",303)
 
