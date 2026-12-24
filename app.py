@@ -306,6 +306,17 @@ async def check_group(gid:int,request:Request,csrf:str=Form(...),db:Session=Depe
         g.permission_checked=False
         db.commit()
         return RedirectResponse("/chats?group_check=failed",303)
+@app.post("/groups/{gid}/confirm")
+def confirm_group_permission(gid:int,request:Request,csrf:str=Form(...),confirmed:bool=Form(False),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    g=db.scalar(select(Group).where(Group.id==gid,Group.user_id==u.id))
+    if not g:raise HTTPException(404)
+    if not confirmed:raise HTTPException(400,"Подтверди, что администратор разрешил публикации.")
+    g.permission_checked=True
+    db.commit()
+    return RedirectResponse("/chats?permission=confirmed",303)
+
 @app.post("/groups/{gid}/delete")
 def del_group(gid:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
@@ -328,15 +339,15 @@ def del_draft(did:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_d
     return RedirectResponse("/dashboard#drafts",303)
 
 @app.post("/posts")
-def create_post(request:Request,group_ids:list[int]=Form(...),title:str=Form(...),body:str=Form(...),scheduled_at:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
+def create_post(request:Request,group_ids:list[int]=Form(...),title:str=Form(...),body:str=Form(...),scheduled_at:str=Form(...),interval_minutes:int=Form(0),csrf:str=Form(...),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
     if not csrf_valid(csrf,s):raise HTTPException(403)
     selected=list(dict.fromkeys(group_ids))
-    if not selected or len(selected)>10:raise HTTPException(400,"Оберіть від 1 до 10 дозволених чатів для однієї кампанії.")
+    if not selected or len(selected)>10:raise HTTPException(400,"Оберіть від 1 до 10 чатів для однієї кампанії.")
     groups=db.scalars(select(Group).where(Group.id.in_(selected),Group.user_id==u.id)).all()
     if len(groups)!=len(selected):raise HTTPException(400,"Один або декілька чатів не знайдено.")
     if any(not group.permission_checked for group in groups):
-        raise HTTPException(400,"Публікація доступна лише в чатах, де перевірені права бота.")
+        raise HTTPException(400,"Спочатку підтверди дозвіл адміністратора для кожного вибраного чату.")
     if not body.strip() or len(body)>3900:raise HTTPException(400,"Текст має бути від 1 до 3900 символів")
     try:
         dt=datetime.fromisoformat(scheduled_at)
@@ -344,8 +355,10 @@ def create_post(request:Request,group_ids:list[int]=Form(...),title:str=Form(...
         dt=dt.astimezone(timezone.utc)
     except Exception:raise HTTPException(400,"Некоректна дата публікації")
     if dt<=datetime.now(timezone.utc):raise HTTPException(400,"Оберіть час у майбутньому")
-    for group in groups:
-        db.add(ScheduledPost(user_id=u.id,group_id=group.id,title=title.strip()[:160] or "Вакансія",body=body.strip(),scheduled_at=dt,status="queued"))
+    interval_minutes=max(0,min(int(interval_minutes or 0),1440))
+    for index,group in enumerate(groups):
+        post_time=dt+timedelta(minutes=interval_minutes*index)
+        db.add(ScheduledPost(user_id=u.id,group_id=group.id,title=title.strip()[:160] or "Вакансія",body=body.strip(),scheduled_at=post_time,status="queued"))
     db.commit()
     return RedirectResponse("/dashboard?created="+str(len(groups))+"#schedule",303)
 
@@ -357,48 +370,27 @@ def cancel_post(pid:int,request:Request,csrf:str=Form(...),db:Session=Depends(db
     if post and post.status=="queued":post.status="cancelled";db.commit()
     return RedirectResponse("/dashboard#schedule",303)
 
-async def telegram_publish_due():
-    token=os.getenv("TELEGRAM_BOT_TOKEN","").strip()
-    if not token:return
+async def mark_manual_posts_ready():
+    """Move due posts to a manual-send queue; never sends as a user or bot."""
     while True:
         try:
             with SessionLocal() as db:
-                due=db.scalars(select(ScheduledPost).where(ScheduledPost.status=="queued",ScheduledPost.scheduled_at<=datetime.now(timezone.utc)).order_by(ScheduledPost.scheduled_at).limit(1)).all()
+                due=db.scalars(select(ScheduledPost).where(
+                    ScheduledPost.status=="queued",
+                    ScheduledPost.scheduled_at<=datetime.now(timezone.utc)
+                ).order_by(ScheduledPost.scheduled_at).limit(100)).all()
                 for post in due:
-                    group=db.get(Group,post.group_id)
-                    if not group:
-                        post.status="failed";post.result="Групу видалено";db.commit();continue
-                    parsed=urlparse(group.url)
-                    username=parsed.path.strip("/").split("/")[0]
-                    if not username or username.startswith("+") or username.startswith("joinchat"):
-                        post.status="failed";post.result="Для приватного запрошення потрібне налаштування chat_id";db.commit();continue
-                    chat="@"+username.lstrip("@")
-                    try:
-                        async with httpx.AsyncClient(timeout=15) as client:
-                            me=await client.get(f"https://api.telegram.org/bot{token}/getMe")
-                            me.raise_for_status(); bot_id=me.json()["result"]["id"]
-                            chat_info=await client.get(f"https://api.telegram.org/bot{token}/getChat",params={"chat_id":chat})
-                            chat_info.raise_for_status()
-                            member=await client.get(f"https://api.telegram.org/bot{token}/getChatMember",params={"chat_id":chat,"user_id":bot_id})
-                            member.raise_for_status()
-                            status=member.json()["result"]["status"]
-                            if status not in ("administrator","creator"):
-                                raise RuntimeError("Додайте бота адміністратором цієї групи/каналу")
-                            sent=await client.post(f"https://api.telegram.org/bot{token}/sendMessage",json={"chat_id":chat,"text":post.body,"disable_web_page_preview":False})
-                            sent.raise_for_status()
-                        post.status="published";post.result="Опубліковано в Telegram"
-                        add_notification(db,post.user_id,f"Публікацію «{post.title}» успішно надіслано.","/dashboard#schedule")
-                    except Exception as exc:
-                        post.status="failed";post.result=str(exc)[:480]
-                        add_notification(db,post.user_id,f"Не вдалося опублікувати «{post.title}»: {str(exc)[:150]}","/dashboard#schedule")
-                    db.commit()
+                    post.status="ready"
+                    post.result="Готово до ручної публікації. Відкрий чат і підтверди відправку в Telegram."
+                    add_notification(db,post.user_id,f"Публікація «{post.title}» готова до ручної відправки.","/dashboard#schedule")
+                if due: db.commit()
         except Exception:
             pass
         await asyncio.sleep(15)
 
 @app.on_event("startup")
-async def start_publisher():
-    asyncio.create_task(telegram_publish_due())
+async def start_manual_queue():
+    asyncio.create_task(mark_manual_posts_ready())
 
 @app.post("/support")
 def support(request:Request,body:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
