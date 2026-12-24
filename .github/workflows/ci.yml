@@ -1,0 +1,31 @@
+name: VACANCY DESK checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Compile Python
+        run: python -m compileall -q app.py
+      - name: Import app and validate templates
+        env:
+          DATABASE_URL: sqlite:///./ci-test.db
+        run: |
+          python - <<'PY'
+          import app
+          assert app.health()["status"] == "ok"
+          for name in ("base.html", "auth.html", "dashboard.html", "chats.html", "profile.html", "admin.html", "chats.html"):
+              app.templates.get_template(name)
+          print("App import and Jinja templates: OK")
+          PY
