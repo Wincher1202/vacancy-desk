@@ -1,5 +1,7 @@
-import os, secrets, hashlib, hmac, csv, io
+import os, secrets, hashlib, hmac, csv, io, asyncio
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+import httpx
 from urllib.parse import urlparse
 from fastapi import FastAPI, Request, Form, Depends, HTTPException, UploadFile, File
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
@@ -53,6 +55,17 @@ class SupportMessage(Base):
     user_id: Mapped[int]=mapped_column(ForeignKey("users.id",ondelete="CASCADE"),index=True)
     sender_id: Mapped[int]=mapped_column(ForeignKey("users.id"),index=True)
     body: Mapped[str]=mapped_column(Text)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class ScheduledPost(Base):
+    __tablename__="scheduled_posts"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    user_id: Mapped[int]=mapped_column(ForeignKey("users.id",ondelete="CASCADE"),index=True)
+    group_id: Mapped[int]=mapped_column(ForeignKey("groups.id",ondelete="CASCADE"),index=True)
+    title: Mapped[str]=mapped_column(String(160))
+    body: Mapped[str]=mapped_column(Text)
+    scheduled_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),index=True)
+    status: Mapped[str]=mapped_column(String(24),default="queued")
+    result: Mapped[str]=mapped_column(String(500),default="")
     created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 
 Base.metadata.create_all(engine)
@@ -143,7 +156,8 @@ def dashboard(request:Request,db:Session=Depends(db_dep)):
     groups=db.scalars(select(Group).where(Group.user_id==u.id).order_by(Group.id.desc())).all()
     drafts=db.scalars(select(Draft).where(Draft.user_id==u.id).order_by(desc(Draft.updated_at))).all()
     msgs=db.scalars(select(SupportMessage).where(SupportMessage.user_id==u.id).order_by(desc(SupportMessage.created_at)).limit(30)).all()
-    return render(request,"dashboard.html",{"user":u,"session":s,"groups":groups,"drafts":drafts,"messages":list(reversed(msgs))})
+    posts=db.scalars(select(ScheduledPost).where(ScheduledPost.user_id==u.id).order_by(desc(ScheduledPost.scheduled_at)).limit(50)).all()
+    return render(request,"dashboard.html",{"user":u,"session":s,"groups":groups,"drafts":drafts,"messages":list(reversed(msgs)),"posts":posts})
 @app.post("/groups")
 def add_group(request:Request,title:str=Form(""),url:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
@@ -195,6 +209,72 @@ def del_draft(did:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_d
     d=db.scalar(select(Draft).where(Draft.id==did,Draft.user_id==u.id))
     if d:db.delete(d);db.commit()
     return RedirectResponse("/dashboard#drafts",303)
+
+@app.post("/posts")
+def create_post(request:Request,group_id:int=Form(...),title:str=Form(...),body:str=Form(...),scheduled_at:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    group=db.scalar(select(Group).where(Group.id==group_id,Group.user_id==u.id))
+    if not group:raise HTTPException(404,"Групу не знайдено")
+    if not body.strip() or len(body)>3900:raise HTTPException(400,"Текст має бути від 1 до 3900 символів")
+    try:
+        dt=datetime.fromisoformat(scheduled_at)
+        if dt.tzinfo is None:dt=dt.replace(tzinfo=ZoneInfo("Europe/Kyiv"))
+        dt=dt.astimezone(timezone.utc)
+    except Exception:raise HTTPException(400,"Некоректна дата публікації")
+    if dt<=datetime.now(timezone.utc):raise HTTPException(400,"Оберіть час у майбутньому")
+    db.add(ScheduledPost(user_id=u.id,group_id=group.id,title=title.strip()[:160] or "Вакансія",body=body.strip(),scheduled_at=dt,status="queued"))
+    db.commit()
+    return RedirectResponse("/dashboard#schedule",303)
+
+@app.post("/posts/{pid}/cancel")
+def cancel_post(pid:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    post=db.scalar(select(ScheduledPost).where(ScheduledPost.id==pid,ScheduledPost.user_id==u.id))
+    if post and post.status=="queued":post.status="cancelled";db.commit()
+    return RedirectResponse("/dashboard#schedule",303)
+
+async def telegram_publish_due():
+    token=os.getenv("TELEGRAM_BOT_TOKEN","").strip()
+    if not token:return
+    while True:
+        try:
+            with SessionLocal() as db:
+                due=db.scalars(select(ScheduledPost).where(ScheduledPost.status=="queued",ScheduledPost.scheduled_at<=datetime.now(timezone.utc)).order_by(ScheduledPost.scheduled_at).limit(10)).all()
+                for post in due:
+                    group=db.get(Group,post.group_id)
+                    if not group:
+                        post.status="failed";post.result="Групу видалено";db.commit();continue
+                    parsed=urlparse(group.url)
+                    username=parsed.path.strip("/").split("/")[0]
+                    if not username or username.startswith("+") or username.startswith("joinchat"):
+                        post.status="failed";post.result="Для приватного запрошення потрібне налаштування chat_id";db.commit();continue
+                    chat="@"+username.lstrip("@")
+                    try:
+                        async with httpx.AsyncClient(timeout=15) as client:
+                            me=await client.get(f"https://api.telegram.org/bot{token}/getMe")
+                            me.raise_for_status(); bot_id=me.json()["result"]["id"]
+                            chat_info=await client.get(f"https://api.telegram.org/bot{token}/getChat",params={"chat_id":chat})
+                            chat_info.raise_for_status()
+                            member=await client.get(f"https://api.telegram.org/bot{token}/getChatMember",params={"chat_id":chat,"user_id":bot_id})
+                            member.raise_for_status()
+                            status=member.json()["result"]["status"]
+                            if status not in ("administrator","creator"):
+                                raise RuntimeError("Додайте бота адміністратором цієї групи/каналу")
+                            sent=await client.post(f"https://api.telegram.org/bot{token}/sendMessage",json={"chat_id":chat,"text":post.body,"disable_web_page_preview":False})
+                            sent.raise_for_status()
+                        post.status="published";post.result="Опубліковано в Telegram"
+                    except Exception as exc:
+                        post.status="failed";post.result=str(exc)[:480]
+                    db.commit()
+        except Exception:
+            pass
+        await asyncio.sleep(15)
+
+@app.on_event("startup")
+async def start_publisher():
+    asyncio.create_task(telegram_publish_due())
 
 @app.post("/support")
 def support(request:Request,body:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
