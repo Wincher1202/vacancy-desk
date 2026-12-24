@@ -193,7 +193,8 @@ def chats_page(request:Request,db:Session=Depends(db_dep)):
 def profile_page(request:Request,db:Session=Depends(db_dep)):
     u,s=auth(request,db)
     if not u:return RedirectResponse("/login",303)
-    return render(request,"profile.html",{"user":u,"session":s})
+    groups=db.scalars(select(Group).where(Group.user_id==u.id)).all()
+    return render(request,"profile.html",{"user":u,"session":s,"nav_chat_count":len(groups)})
 @app.post("/profile")
 def update_profile(request:Request,display_name:str=Form(""),csrf:str=Form(...),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
@@ -232,7 +233,7 @@ def add_group(request:Request,title:str=Form(""),folder:str=Form("Мої гру�
     url=url.strip();p=urlparse(url)
     if p.scheme not in ("https","http") or p.netloc not in ("t.me","www.t.me"):raise HTTPException(400,"Use a valid t.me link")
     db.add(Group(user_id=u.id,title=title.strip()[:120] or p.path.strip("/") or "Telegram group",folder=folder.strip()[:40] or "Мої групи",url=url));db.commit()
-    return RedirectResponse("/dashboard#groups",303)
+    return RedirectResponse("/chats",303)
 @app.post("/groups/import")
 async def import_groups(request:Request,csrf:str=Form(...),links_text:str=Form(""),file:UploadFile|None=File(None),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
@@ -256,7 +257,7 @@ async def import_groups(request:Request,csrf:str=Form(...),links_text:str=Form("
                 url=val))
             added+=1
     db.commit()
-    return RedirectResponse(f"/dashboard?imported={added}#groups",303)
+    return RedirectResponse(f"/chats?imported={added}",303)
 @app.post("/groups/{gid}/check")
 async def check_group(gid:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
@@ -265,13 +266,13 @@ async def check_group(gid:int,request:Request,csrf:str=Form(...),db:Session=Depe
     if not g:raise HTTPException(404)
     token=os.getenv("TELEGRAM_BOT_TOKEN","").strip()
     if not token:
-        return RedirectResponse("/dashboard?group_check=not_configured#groups",303)
+        return RedirectResponse("/chats?group_check=not_configured",303)
     parsed=urlparse(g.url)
     username=parsed.path.strip("/").split("/")[0]
     if not username or username.startswith("+") or username.startswith("joinchat"):
         g.permission_checked=False
         db.commit()
-        return RedirectResponse("/dashboard?group_check=private_link#groups",303)
+        return RedirectResponse("/chats?group_check=private_link",303)
     chat="@"+username.lstrip("@")
     try:
         async with httpx.AsyncClient(timeout=12) as client:
@@ -293,25 +294,25 @@ async def check_group(gid:int,request:Request,csrf:str=Form(...),db:Session=Depe
             if status not in ("administrator","creator"):
                 g.permission_checked=False
                 db.commit()
-                return RedirectResponse("/dashboard?group_check=bot_not_admin#groups",303)
+                return RedirectResponse("/chats?group_check=bot_not_admin",303)
             if chat_type=="channel" and member_data["result"].get("can_post_messages") is False:
                 g.permission_checked=False
                 db.commit()
-                return RedirectResponse("/dashboard?group_check=no_post_rights#groups",303)
+                return RedirectResponse("/chats?group_check=no_post_rights",303)
         g.permission_checked=True
         db.commit()
-        return RedirectResponse("/dashboard?group_check=ok#groups",303)
+        return RedirectResponse("/chats?group_check=ok",303)
     except Exception:
         g.permission_checked=False
         db.commit()
-        return RedirectResponse("/dashboard?group_check=failed#groups",303)
+        return RedirectResponse("/chats?group_check=failed",303)
 @app.post("/groups/{gid}/delete")
 def del_group(gid:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
     if not csrf_valid(csrf,s):raise HTTPException(403)
     g=db.scalar(select(Group).where(Group.id==gid,Group.user_id==u.id))
     if g:db.delete(g);db.commit()
-    return RedirectResponse("/dashboard#groups",303)
+    return RedirectResponse("/chats",303)
 @app.post("/drafts")
 def save_draft(request:Request,title:str=Form(...),body:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
