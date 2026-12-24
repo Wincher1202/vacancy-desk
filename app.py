@@ -1,7 +1,6 @@
 import os, secrets, hashlib, hmac, csv, io, asyncio, re
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
-import httpx
 from urllib.parse import urlparse
 from fastapi import FastAPI, Request, Form, Depends, HTTPException, UploadFile, File
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
@@ -258,54 +257,6 @@ async def import_groups(request:Request,csrf:str=Form(...),links_text:str=Form("
             added+=1
     db.commit()
     return RedirectResponse(f"/chats?imported={added}",303)
-@app.post("/groups/{gid}/check")
-async def check_group(gid:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
-    u,s=require_user(request,db)
-    if not csrf_valid(csrf,s):raise HTTPException(403)
-    g=db.scalar(select(Group).where(Group.id==gid,Group.user_id==u.id))
-    if not g:raise HTTPException(404)
-    token=os.getenv("TELEGRAM_BOT_TOKEN","").strip()
-    if not token:
-        return RedirectResponse("/chats?group_check=not_configured",303)
-    parsed=urlparse(g.url)
-    username=parsed.path.strip("/").split("/")[0]
-    if not username or username.startswith("+") or username.startswith("joinchat"):
-        g.permission_checked=False
-        db.commit()
-        return RedirectResponse("/chats?group_check=private_link",303)
-    chat="@"+username.lstrip("@")
-    try:
-        async with httpx.AsyncClient(timeout=12) as client:
-            me=await client.get(f"https://api.telegram.org/bot{token}/getMe")
-            me.raise_for_status()
-            me_data=me.json()
-            if not me_data.get("ok"): raise RuntimeError("bot_unavailable")
-            bot_id=me_data["result"]["id"]
-            info=await client.get(f"https://api.telegram.org/bot{token}/getChat",params={"chat_id":chat})
-            info.raise_for_status()
-            info_data=info.json()
-            if not info_data.get("ok"): raise RuntimeError("chat_unavailable")
-            member=await client.get(f"https://api.telegram.org/bot{token}/getChatMember",params={"chat_id":chat,"user_id":bot_id})
-            member.raise_for_status()
-            member_data=member.json()
-            if not member_data.get("ok"): raise RuntimeError("membership_unavailable")
-            status=member_data["result"].get("status")
-            chat_type=info_data["result"].get("type")
-            if status not in ("administrator","creator"):
-                g.permission_checked=False
-                db.commit()
-                return RedirectResponse("/chats?group_check=bot_not_admin",303)
-            if chat_type=="channel" and member_data["result"].get("can_post_messages") is False:
-                g.permission_checked=False
-                db.commit()
-                return RedirectResponse("/chats?group_check=no_post_rights",303)
-        g.permission_checked=True
-        db.commit()
-        return RedirectResponse("/chats?group_check=ok",303)
-    except Exception:
-        g.permission_checked=False
-        db.commit()
-        return RedirectResponse("/chats?group_check=failed",303)
 @app.post("/groups/{gid}/confirm")
 def confirm_group_permission(gid:int,request:Request,csrf:str=Form(...),confirmed:bool=Form(False),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
@@ -361,6 +312,18 @@ def create_post(request:Request,group_ids:list[int]=Form(...),title:str=Form(...
         db.add(ScheduledPost(user_id=u.id,group_id=group.id,title=title.strip()[:160] or "Вакансія",body=body.strip(),scheduled_at=post_time,status="queued"))
     db.commit()
     return RedirectResponse("/dashboard?created="+str(len(groups))+"#schedule",303)
+
+@app.post("/posts/{pid}/mark-sent")
+def mark_post_sent(pid:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    post=db.scalar(select(ScheduledPost).where(ScheduledPost.id==pid,ScheduledPost.user_id==u.id))
+    if not post:raise HTTPException(404)
+    if post.status=="ready":
+        post.status="published"
+        post.result="Отмечено тобой после ручной отправки в Telegram."
+        db.commit()
+    return RedirectResponse("/dashboard#schedule",303)
 
 @app.post("/posts/{pid}/cancel")
 def cancel_post(pid:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
