@@ -228,7 +228,7 @@ def profile_page(request:Request,db:Session=Depends(db_dep)):
     if not u:return RedirectResponse("/login",303)
     groups=db.scalars(select(Group).where(Group.user_id==u.id)).all()
     telegram_identity=db.scalar(select(TelegramIdentity).where(TelegramIdentity.user_id==u.id))
-    return render(request,"profile.html",{"user":u,"session":s,"nav_chat_count":len(groups),"telegram_identity":telegram_identity})
+    return render(request,"profile.html",{"user":u,"session":s,"nav_chat_count":len(groups),"telegram_identity":telegram_identity,"telegram_login_ready":bool(os.getenv("TELEGRAM_OIDC_CLIENT_ID") and os.getenv("TELEGRAM_OIDC_CLIENT_SECRET") and os.getenv("PUBLIC_BASE_URL"))})
 @app.post("/profile")
 def update_profile(request:Request,display_name:str=Form(""),csrf:str=Form(...),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
