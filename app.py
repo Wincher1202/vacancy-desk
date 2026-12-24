@@ -1,4 +1,5 @@
 import os, secrets, hashlib, hmac, csv, io, asyncio, re
+import httpx
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from urllib.parse import urlparse
@@ -50,6 +51,7 @@ class Group(Base):
     title: Mapped[str]=mapped_column(String(120))
     folder: Mapped[str]=mapped_column(String(40),default="Мої групи")
     url: Mapped[str]=mapped_column(String(500))
+    telegram_chat_id: Mapped[str|None]=mapped_column(String(120),nullable=True)
     permission_checked: Mapped[bool]=mapped_column(Boolean,default=False)
     created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 class Draft(Base):
@@ -84,6 +86,8 @@ with engine.begin() as conn:
     group_columns={col["name"] for col in inspect(conn).get_columns("groups")}
     if "folder" not in group_columns:
         conn.execute(text("ALTER TABLE groups ADD COLUMN folder VARCHAR(40) NOT NULL DEFAULT 'Мої групи'"))
+    if "telegram_chat_id" not in group_columns:
+        conn.execute(text("ALTER TABLE groups ADD COLUMN telegram_chat_id VARCHAR(120)"))
     user_columns={col["name"] for col in inspect(conn).get_columns("users")}
     if "display_name" not in user_columns:
         conn.execute(text("ALTER TABLE users ADD COLUMN display_name VARCHAR(80) NOT NULL DEFAULT ''"))
@@ -226,12 +230,12 @@ def read_notifications(request:Request,csrf:str=Form(...),db:Session=Depends(db_
     return RedirectResponse("/dashboard#notifications",303)
 
 @app.post("/groups")
-def add_group(request:Request,title:str=Form(""),folder:str=Form("Мої групи"),url:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
+def add_group(request:Request,title:str=Form(""),folder:str=Form("Мої групи"),url:str=Form(...),telegram_chat_id:str=Form(""),csrf:str=Form(...),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
     if not csrf_valid(csrf,s):raise HTTPException(403)
     url=url.strip();p=urlparse(url)
     if p.scheme not in ("https","http") or p.netloc not in ("t.me","www.t.me"):raise HTTPException(400,"Use a valid t.me link")
-    db.add(Group(user_id=u.id,title=title.strip()[:120] or p.path.strip("/") or "Telegram group",folder=folder.strip()[:40] or "Мої групи",url=url));db.commit()
+    db.add(Group(user_id=u.id,title=title.strip()[:120] or p.path.strip("/") or "Telegram group",folder=folder.strip()[:40] or "Мої групи",url=url,telegram_chat_id=telegram_chat_id.strip()[:120] or None));db.commit()
     return RedirectResponse("/chats",303)
 @app.post("/groups/import")
 async def import_groups(request:Request,csrf:str=Form(...),links_text:str=Form(""),file:UploadFile|None=File(None),db:Session=Depends(db_dep)):
@@ -252,8 +256,8 @@ async def import_groups(request:Request,csrf:str=Form(...),links_text:str=Form("
         exists=db.scalar(select(Group).where(Group.user_id==u.id,Group.url==val))
         if not exists:
             db.add(Group(user_id=u.id,title=path.split("/")[-1][:120] or "Telegram group",
-                folder="Приватні — перевірити вручну" if private else "Імпортовані",
-                url=val))
+                folder="Приватні — вкажи Chat ID" if private else "Імпортовані",
+                url=val,telegram_chat_id=None))
             added+=1
     db.commit()
     return RedirectResponse(f"/chats?imported={added}",303)
@@ -333,27 +337,45 @@ def cancel_post(pid:int,request:Request,csrf:str=Form(...),db:Session=Depends(db
     if post and post.status=="queued":post.status="cancelled";db.commit()
     return RedirectResponse("/dashboard#schedule",303)
 
-async def mark_manual_posts_ready():
-    """Move due posts to a manual-send queue; never sends as a user or bot."""
+async def publish_due_posts():
+    """Publish scheduled posts through Telegram Bot API to explicitly authorized chats."""
     while True:
         try:
-            with SessionLocal() as db:
-                due=db.scalars(select(ScheduledPost).where(
-                    ScheduledPost.status=="queued",
-                    ScheduledPost.scheduled_at<=datetime.now(timezone.utc)
-                ).order_by(ScheduledPost.scheduled_at).limit(100)).all()
-                for post in due:
-                    post.status="ready"
-                    post.result="Готово до ручної публікації. Відкрий чат і підтверди відправку в Telegram."
-                    add_notification(db,post.user_id,f"Публікація «{post.title}» готова до ручної відправки.","/dashboard#schedule")
-                if due: db.commit()
+            token=os.getenv("TELEGRAM_BOT_TOKEN","").strip()
+            if token:
+                async with httpx.AsyncClient(timeout=20) as client:
+                    with SessionLocal() as db:
+                        due=db.scalars(select(ScheduledPost).where(ScheduledPost.status=="queued",ScheduledPost.scheduled_at<=datetime.now(timezone.utc)).order_by(ScheduledPost.scheduled_at).limit(20)).all()
+                        for post in due:
+                            group=db.get(Group,post.group_id)
+                            if not group or not group.permission_checked:
+                                post.status="failed";post.result="Чат не найден или разрешение не подтверждено.";continue
+                            chat_id=(group.telegram_chat_id or "").strip()
+                            if not chat_id:
+                                path=urlparse(group.url).path.strip("/")
+                                if path and "/" not in path and not path.startswith(("+","joinchat","c/")):
+                                    chat_id="@"+path
+                            if not chat_id:
+                                post.status="failed";post.result="Для приватного чата укажи числовой Telegram Chat ID.";continue
+                            try:
+                                response=await client.post(f"https://api.telegram.org/bot{token}/sendMessage",json={"chat_id":chat_id,"text":post.body,"disable_web_page_preview":True})
+                                payload=response.json()
+                                if response.is_success and payload.get("ok"):
+                                    post.status="published";post.result="Автоматически опубликовано ботом VACANCY DESK."
+                                    add_notification(db,post.user_id,f"Вакансия «{post.title}» опубликована в {group.title}.","/dashboard#schedule")
+                                else:
+                                    post.status="failed";post.result=("Telegram: "+str(payload.get("description","ошибка API")))[:500]
+                                    add_notification(db,post.user_id,f"Не удалось опубликовать «{post.title}» в {group.title}.","/dashboard#schedule")
+                            except Exception as exc:
+                                post.status="failed";post.result=("Ошибка соединения: "+str(exc))[:500]
+                        if due: db.commit()
         except Exception:
             pass
-        await asyncio.sleep(15)
+        await asyncio.sleep(10)
 
 @app.on_event("startup")
-async def start_manual_queue():
-    asyncio.create_task(mark_manual_posts_ready())
+async def start_telegram_scheduler():
+    asyncio.create_task(publish_due_posts())
 
 @app.post("/support")
 def support(request:Request,body:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
