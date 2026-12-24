@@ -122,8 +122,13 @@ def register(request:Request,email:str=Form(...),password:str=Form(...),password
 def login_page(request:Request):return render(request,"auth.html",{"mode":"login","error":None})
 @app.post("/login")
 def login(request:Request,email:str=Form(...),password:str=Form(...),db:Session=Depends(db_dep)):
-    u=db.scalar(select(User).where(User.email==email.strip().lower()))
+    normalized_email=email.strip().lower()
+    u=db.scalar(select(User).where(User.email==normalized_email))
     if not u or not pw_check(password,u.password_hash):return render(request,"auth.html",{"mode":"login","error":"Неправильний email або пароль."},401)
+    admin_email=os.getenv("ADMIN_EMAIL","").strip().lower()
+    if admin_email and normalized_email==admin_email and not u.is_admin:
+        u.is_admin=True
+        db.commit()
     r=RedirectResponse("/dashboard",303);start_session(r,db,u);return r
 @app.post("/logout")
 def logout(request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
