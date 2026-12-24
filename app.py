@@ -344,8 +344,8 @@ def create_post(request:Request,group_ids:list[int]=Form(...),title:str=Form(...
     if not selected or len(selected)>10:raise HTTPException(400,"Оберіть від 1 до 10 чатів для однієї кампанії.")
     groups=db.scalars(select(Group).where(Group.id.in_(selected),Group.user_id==u.id)).all()
     if len(groups)!=len(selected):raise HTTPException(400,"Один або декілька чатів не знайдено.")
-    if any(not group.permission_checked for group in groups):
-        raise HTTPException(400,"Спочатку підтверди дозвіл адміністратора для кожного вибраного чату.")
+    if any(not group.permission_checked or not group.bot_verified for group in groups):
+        raise HTTPException(400,"Для кожного чату потрібно підтвердити дозвіл адміністратора та перевірити права бота.")
     if not body.strip() or len(body)>3900:raise HTTPException(400,"Текст має бути від 1 до 3900 символів")
     try:
         dt=datetime.fromisoformat(scheduled_at)
