@@ -91,6 +91,10 @@ with engine.begin() as conn:
 app=FastAPI(title=APP_NAME)
 app.mount("/static",StaticFiles(directory="static"),name="static")
 templates=Jinja2Templates(directory="templates")
+def kyiv_time(value):
+    if value.tzinfo is None: value=value.replace(tzinfo=timezone.utc)
+    return value.astimezone(ZoneInfo("Europe/Kyiv")).strftime("%d.%m.%Y %H:%M")
+templates.env.filters["kyiv_time"]=kyiv_time
 COOKIE="vd_session"; DAYS=30
 
 def db_dep():
