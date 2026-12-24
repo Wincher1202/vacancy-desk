@@ -1,0 +1,219 @@
+import os, secrets, hashlib, hmac, csv, io
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
+from fastapi import FastAPI, Request, Form, Depends, HTTPException, UploadFile, File
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import create_engine, String, Integer, Boolean, DateTime, ForeignKey, Text, select, desc
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session
+
+APP_NAME = "VACANCY DESK"
+database_url = os.getenv("DATABASE_URL", "sqlite:///./vacancy_desk.db")
+if database_url.startswith("postgres://"):
+    database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
+elif database_url.startswith("postgresql://") and "+psycopg" not in database_url:
+    database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
+engine = create_engine(database_url, pool_pre_ping=True, connect_args={"check_same_thread":False} if database_url.startswith("sqlite") else {})
+SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+class Base(DeclarativeBase): pass
+
+class User(Base):
+    __tablename__="users"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    email: Mapped[str]=mapped_column(String(254),unique=True,index=True)
+    password_hash: Mapped[str]=mapped_column(String(256))
+    is_admin: Mapped[bool]=mapped_column(Boolean,default=False)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class LoginSession(Base):
+    __tablename__="login_sessions"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    token_hash: Mapped[str]=mapped_column(String(64),unique=True,index=True)
+    user_id: Mapped[int]=mapped_column(ForeignKey("users.id",ondelete="CASCADE"),index=True)
+    csrf_token: Mapped[str]=mapped_column(String(64))
+    expires_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),index=True)
+class Group(Base):
+    __tablename__="groups"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    user_id: Mapped[int]=mapped_column(ForeignKey("users.id",ondelete="CASCADE"),index=True)
+    title: Mapped[str]=mapped_column(String(120))
+    url: Mapped[str]=mapped_column(String(500))
+    permission_checked: Mapped[bool]=mapped_column(Boolean,default=False)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class Draft(Base):
+    __tablename__="drafts"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    user_id: Mapped[int]=mapped_column(ForeignKey("users.id",ondelete="CASCADE"),index=True)
+    title: Mapped[str]=mapped_column(String(160))
+    body: Mapped[str]=mapped_column(Text)
+    updated_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class SupportMessage(Base):
+    __tablename__="support_messages"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    user_id: Mapped[int]=mapped_column(ForeignKey("users.id",ondelete="CASCADE"),index=True)
+    sender_id: Mapped[int]=mapped_column(ForeignKey("users.id"),index=True)
+    body: Mapped[str]=mapped_column(Text)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+
+Base.metadata.create_all(engine)
+app=FastAPI(title=APP_NAME)
+app.mount("/static",StaticFiles(directory="static"),name="static")
+templates=Jinja2Templates(directory="templates")
+COOKIE="vd_session"; DAYS=30
+
+def db_dep():
+    db=SessionLocal()
+    try: yield db
+    finally: db.close()
+def hash_text(s): return hashlib.sha256(s.encode()).hexdigest()
+def pw_hash(p):
+    salt=secrets.token_bytes(16)
+    return salt.hex()+":"+hashlib.scrypt(p.encode(),salt=salt,n=2**14,r=8,p=1).hex()
+def pw_check(p,stored):
+    try:
+        sh,dh=stored.split(":",1)
+        return hmac.compare_digest(hashlib.scrypt(p.encode(),salt=bytes.fromhex(sh),n=2**14,r=8,p=1).hex(),dh)
+    except: return False
+def auth(request,db):
+    raw=request.cookies.get(COOKIE)
+    if not raw:return None,None
+    s=db.scalar(select(LoginSession).where(LoginSession.token_hash==hash_text(raw)))
+    if not s:return None,None
+    exp=s.expires_at
+    if exp.tzinfo is None: exp=exp.replace(tzinfo=timezone.utc)
+    if exp < datetime.now(timezone.utc):
+        db.delete(s);db.commit();return None,None
+    return db.get(User,s.user_id),s
+def csrf_valid(token,s): return bool(s and token and hmac.compare_digest(token,s.csrf_token))
+def render(request,name,ctx=None,status=200):
+    c={"request":request,"app_name":APP_NAME}
+    if ctx:c.update(ctx)
+    return templates.TemplateResponse(name,c,status_code=status)
+def start_session(resp,db,user):
+    raw=secrets.token_urlsafe(36); csrf=secrets.token_urlsafe(24)
+    db.add(LoginSession(token_hash=hash_text(raw),user_id=user.id,csrf_token=csrf,expires_at=datetime.now(timezone.utc)+timedelta(days=DAYS)));db.commit()
+    resp.set_cookie(COOKIE,raw,max_age=DAYS*86400,httponly=True,secure=True,samesite="lax",path="/")
+    return csrf
+def require_user(request,db):
+    user,s=auth(request,db)
+    if not user: raise HTTPException(401,"Please sign in")
+    return user,s
+
+@app.get("/health")
+def health(): return {"status":"ok","service":"VACANCY DESK"}
+@app.get("/")
+def home(request:Request,db:Session=Depends(db_dep)):
+    user,s=auth(request,db)
+    return RedirectResponse("/dashboard" if user else "/login",303)
+@app.get("/register")
+def register_page(request:Request): return render(request,"auth.html",{"mode":"register","error":None})
+@app.post("/register")
+def register(request:Request,email:str=Form(...),password:str=Form(...),password2:str=Form(...),db:Session=Depends(db_dep)):
+    email=email.strip().lower()
+    if "@" not in email or len(email)>254:return render(request,"auth.html",{"mode":"register","error":"Вкажіть коректний email."},400)
+    if len(password)<10:return render(request,"auth.html",{"mode":"register","error":"Пароль має містити мінімум 10 символів."},400)
+    if password!=password2:return render(request,"auth.html",{"mode":"register","error":"Паролі не збігаються."},400)
+    if db.scalar(select(User).where(User.email==email)):return render(request,"auth.html",{"mode":"register","error":"Email уже зареєстрований."},409)
+    admin_email=os.getenv("ADMIN_EMAIL","").strip().lower()
+    u=User(email=email,password_hash=pw_hash(password),is_admin=bool(admin_email and email==admin_email))
+    db.add(u);db.commit();db.refresh(u)
+    r=RedirectResponse("/dashboard",303);start_session(r,db,u);return r
+@app.get("/login")
+def login_page(request:Request):return render(request,"auth.html",{"mode":"login","error":None})
+@app.post("/login")
+def login(request:Request,email:str=Form(...),password:str=Form(...),db:Session=Depends(db_dep)):
+    u=db.scalar(select(User).where(User.email==email.strip().lower()))
+    if not u or not pw_check(password,u.password_hash):return render(request,"auth.html",{"mode":"login","error":"Неправильний email або пароль."},401)
+    r=RedirectResponse("/dashboard",303);start_session(r,db,u);return r
+@app.post("/logout")
+def logout(request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    db.delete(s);db.commit();r=RedirectResponse("/login",303);r.delete_cookie(COOKIE,path="/");return r
+
+@app.get("/dashboard")
+def dashboard(request:Request,db:Session=Depends(db_dep)):
+    u,s=auth(request,db)
+    if not u:return RedirectResponse("/login",303)
+    groups=db.scalars(select(Group).where(Group.user_id==u.id).order_by(Group.id.desc())).all()
+    drafts=db.scalars(select(Draft).where(Draft.user_id==u.id).order_by(desc(Draft.updated_at))).all()
+    msgs=db.scalars(select(SupportMessage).where(SupportMessage.user_id==u.id).order_by(desc(SupportMessage.created_at)).limit(30)).all()
+    return render(request,"dashboard.html",{"user":u,"session":s,"groups":groups,"drafts":drafts,"messages":list(reversed(msgs))})
+@app.post("/groups")
+def add_group(request:Request,title:str=Form(""),url:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    url=url.strip();p=urlparse(url)
+    if p.scheme not in ("https","http") or p.netloc not in ("t.me","www.t.me"):raise HTTPException(400,"Use a valid t.me link")
+    db.add(Group(user_id=u.id,title=title.strip()[:120] or p.path.strip("/") or "Telegram group",url=url));db.commit()
+    return RedirectResponse("/dashboard#groups",303)
+@app.post("/groups/import")
+async def import_groups(request:Request,csrf:str=Form(...),file:UploadFile=File(...),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    if file.size and file.size>1024*1024:raise HTTPException(413,"File too large")
+    raw=(await file.read()).decode("utf-8-sig",errors="ignore")
+    added=0
+    for line in raw.splitlines():
+        val=line.strip().split()[0] if line.strip() else ""
+        p=urlparse(val)
+        if p.scheme in ("https","http") and p.netloc in ("t.me","www.t.me"):
+            exists=db.scalar(select(Group).where(Group.user_id==u.id,Group.url==val))
+            if not exists:db.add(Group(user_id=u.id,title=p.path.strip("/") or "Telegram group",url=val));added+=1
+    db.commit()
+    return RedirectResponse(f"/dashboard?imported={added}#groups",303)
+@app.post("/groups/{gid}/check")
+def check_group(gid:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    g=db.scalar(select(Group).where(Group.id==gid,Group.user_id==u.id))
+    if not g:raise HTTPException(404)
+    g.permission_checked=not g.permission_checked;db.commit()
+    return RedirectResponse("/dashboard#groups",303)
+@app.post("/groups/{gid}/delete")
+def del_group(gid:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    g=db.scalar(select(Group).where(Group.id==gid,Group.user_id==u.id))
+    if g:db.delete(g);db.commit()
+    return RedirectResponse("/dashboard#groups",303)
+@app.post("/drafts")
+def save_draft(request:Request,title:str=Form(...),body:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    if body.strip():db.add(Draft(user_id=u.id,title=title.strip()[:160] or "Вакансія",body=body.strip()));db.commit()
+    return RedirectResponse("/dashboard#drafts",303)
+@app.post("/drafts/{did}/delete")
+def del_draft(did:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    d=db.scalar(select(Draft).where(Draft.id==did,Draft.user_id==u.id))
+    if d:db.delete(d);db.commit()
+    return RedirectResponse("/dashboard#drafts",303)
+
+@app.post("/support")
+def support(request:Request,body:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    body=body.strip()
+    if body and len(body)<=4000:db.add(SupportMessage(user_id=u.id,sender_id=u.id,body=body));db.commit()
+    return RedirectResponse("/dashboard#support",303)
+
+@app.get("/admin")
+def admin(request:Request,db:Session=Depends(db_dep)):
+    u,s=auth(request,db)
+    if not u:return RedirectResponse("/login",303)
+    if not u.is_admin:raise HTTPException(403,"Admin only")
+    users=db.scalars(select(User).order_by(desc(User.created_at))).all()
+    messages=db.scalars(select(SupportMessage).order_by(desc(SupportMessage.created_at)).limit(100)).all()
+    owners={x.id:x.email for x in users}
+    return render(request,"admin.html",{"user":u,"session":s,"users":users,"messages":messages,"owners":owners})
+@app.post("/admin/reply/{uid}")
+def admin_reply(uid:int,request:Request,body:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not u.is_admin:raise HTTPException(403)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    if not db.get(User,uid):raise HTTPException(404)
+    body=body.strip()
+    if body and len(body)<=4000:db.add(SupportMessage(user_id=uid,sender_id=u.id,body=body));db.commit()
+    return RedirectResponse("/admin",303)
