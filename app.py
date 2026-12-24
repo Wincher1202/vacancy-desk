@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request, Form, Depends, HTTPException, UploadFile, 
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import create_engine, String, Integer, Boolean, DateTime, ForeignKey, Text, select, desc, inspect, text
+from sqlalchemy import create_engine, String, Integer, Boolean, DateTime, ForeignKey, Text, select, desc, inspect, text, update
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session
 
 APP_NAME = "VACANCY DESK"
@@ -78,6 +78,8 @@ class ScheduledPost(Base):
     scheduled_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),index=True)
     status: Mapped[str]=mapped_column(String(24),default="queued")
     result: Mapped[str]=mapped_column(String(500),default="")
+    sending_started_at: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    telegram_message_id: Mapped[str|None]=mapped_column(String(80),nullable=True)
     created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 
 Base.metadata.create_all(engine)
@@ -91,6 +93,11 @@ with engine.begin() as conn:
     user_columns={col["name"] for col in inspect(conn).get_columns("users")}
     if "display_name" not in user_columns:
         conn.execute(text("ALTER TABLE users ADD COLUMN display_name VARCHAR(80) NOT NULL DEFAULT ''"))
+    post_columns={col["name"] for col in inspect(conn).get_columns("scheduled_posts")}
+    if "sending_started_at" not in post_columns:
+        conn.execute(text("ALTER TABLE scheduled_posts ADD COLUMN sending_started_at TIMESTAMP NULL"))
+    if "telegram_message_id" not in post_columns:
+        conn.execute(text("ALTER TABLE scheduled_posts ADD COLUMN telegram_message_id VARCHAR(80) NULL"))
 app=FastAPI(title=APP_NAME)
 app.mount("/static",StaticFiles(directory="static"),name="static")
 templates=Jinja2Templates(directory="templates")
