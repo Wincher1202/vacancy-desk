@@ -178,20 +178,44 @@ def logout(request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
 def dashboard(request:Request,db:Session=Depends(db_dep)):
     u,s=auth(request,db)
     if not u:return RedirectResponse("/login",303)
-    groups=db.scalars(select(Group).where(Group.user_id==u.id).order_by(Group.id.desc())).all()
-    drafts=db.scalars(select(Draft).where(Draft.user_id==u.id).order_by(desc(Draft.updated_at))).all()
-    msgs=db.scalars(select(SupportMessage).where(SupportMessage.user_id==u.id).order_by(desc(SupportMessage.created_at)).limit(30)).all()
-    posts=db.scalars(select(ScheduledPost).where(ScheduledPost.user_id==u.id).order_by(desc(ScheduledPost.scheduled_at)).limit(50)).all()
-    notifications=db.scalars(select(Notification).where(Notification.user_id==u.id).order_by(desc(Notification.created_at)).limit(30)).all()
-    unread_count=sum(1 for n in notifications if not n.is_read)
-    return render(request,"dashboard.html",{"user":u,"session":s,"groups":groups,"drafts":drafts,"messages":list(reversed(msgs)),"posts":posts,"notifications":notifications,"unread_count":unread_count})
+    groups=db.scalars(select(Group).where(Group.user_id==u.id).order_by(Group.title.asc())).all()
+    posts=db.scalars(select(ScheduledPost).where(ScheduledPost.user_id==u.id).order_by(desc(ScheduledPost.scheduled_at)).limit(60)).all()
+    return render(request,"dashboard.html",{"user":u,"session":s,"groups":groups,"posts":posts})
+
+@app.get("/chats")
+def chats_page(request:Request,db:Session=Depends(db_dep)):
+    u,s=auth(request,db)
+    if not u:return RedirectResponse("/login",303)
+    groups=db.scalars(select(Group).where(Group.user_id==u.id).order_by(Group.title.asc())).all()
+    return render(request,"chats.html",{"user":u,"session":s,"groups":groups})
+
+@app.get("/profile")
+def profile_page(request:Request,db:Session=Depends(db_dep)):
+    u,s=auth(request,db)
+    if not u:return RedirectResponse("/login",303)
+    return render(request,"profile.html",{"user":u,"session":s})
 @app.post("/profile")
 def update_profile(request:Request,display_name:str=Form(""),csrf:str=Form(...),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
     if not csrf_valid(csrf,s):raise HTTPException(403)
     u.display_name=display_name.strip()[:80]
     db.commit()
-    return RedirectResponse("/dashboard#profile",303)
+    return RedirectResponse("/profile?saved=1",303)
+
+@app.post("/profile/password")
+def change_password(request:Request,current_password:str=Form(...),new_password:str=Form(...),confirm_password:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    if not pw_check(current_password,u.password_hash):
+        return render(request,"profile.html",{"user":u,"session":s,"password_error":"Поточний пароль введено неправильно."},400)
+    if len(new_password)<10:
+        return render(request,"profile.html",{"user":u,"session":s,"password_error":"Новий пароль має містити щонайменше 10 символів."},400)
+    if new_password!=confirm_password:
+        return render(request,"profile.html",{"user":u,"session":s,"password_error":"Нові паролі не збігаються."},400)
+    u.password_hash=pw_hash(new_password)
+    db.query(LoginSession).filter(LoginSession.user_id==u.id,LoginSession.id!=s.id).delete(synchronize_session=False)
+    db.commit()
+    return RedirectResponse("/profile?password_changed=1",303)
 
 @app.post("/notifications/read")
 def read_notifications(request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
@@ -303,12 +327,15 @@ def del_draft(did:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_d
     return RedirectResponse("/dashboard#drafts",303)
 
 @app.post("/posts")
-def create_post(request:Request,group_id:int=Form(...),title:str=Form(...),body:str=Form(...),scheduled_at:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
+def create_post(request:Request,group_ids:list[int]=Form(...),title:str=Form(...),body:str=Form(...),scheduled_at:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
     if not csrf_valid(csrf,s):raise HTTPException(403)
-    group=db.scalar(select(Group).where(Group.id==group_id,Group.user_id==u.id))
-    if not group:raise HTTPException(404,"Групу не знайдено")
-    if not group.permission_checked:raise HTTPException(400,"Спочатку перевірте доступ бота та дозвіл на публікацію")
+    selected=list(dict.fromkeys(group_ids))
+    if not selected or len(selected)>10:raise HTTPException(400,"Оберіть від 1 до 10 дозволених чатів для однієї кампанії.")
+    groups=db.scalars(select(Group).where(Group.id.in_(selected),Group.user_id==u.id)).all()
+    if len(groups)!=len(selected):raise HTTPException(400,"Один або декілька чатів не знайдено.")
+    if any(not group.permission_checked for group in groups):
+        raise HTTPException(400,"Публікація доступна лише в чатах, де перевірені права бота.")
     if not body.strip() or len(body)>3900:raise HTTPException(400,"Текст має бути від 1 до 3900 символів")
     try:
         dt=datetime.fromisoformat(scheduled_at)
@@ -316,9 +343,10 @@ def create_post(request:Request,group_id:int=Form(...),title:str=Form(...),body:
         dt=dt.astimezone(timezone.utc)
     except Exception:raise HTTPException(400,"Некоректна дата публікації")
     if dt<=datetime.now(timezone.utc):raise HTTPException(400,"Оберіть час у майбутньому")
-    db.add(ScheduledPost(user_id=u.id,group_id=group.id,title=title.strip()[:160] or "Вакансія",body=body.strip(),scheduled_at=dt,status="queued"))
+    for group in groups:
+        db.add(ScheduledPost(user_id=u.id,group_id=group.id,title=title.strip()[:160] or "Вакансія",body=body.strip(),scheduled_at=dt,status="queued"))
     db.commit()
-    return RedirectResponse("/dashboard#schedule",303)
+    return RedirectResponse("/dashboard?created="+str(len(groups))+"#schedule",303)
 
 @app.post("/posts/{pid}/cancel")
 def cancel_post(pid:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
