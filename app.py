@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request, Form, Depends, HTTPException, UploadFile, 
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import create_engine, String, Integer, Boolean, DateTime, ForeignKey, Text, select, desc
+from sqlalchemy import create_engine, String, Integer, Boolean, DateTime, ForeignKey, Text, select, desc, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session
 
 APP_NAME = "VACANCY DESK"
@@ -39,6 +39,7 @@ class Group(Base):
     id: Mapped[int]=mapped_column(Integer,primary_key=True)
     user_id: Mapped[int]=mapped_column(ForeignKey("users.id",ondelete="CASCADE"),index=True)
     title: Mapped[str]=mapped_column(String(120))
+    folder: Mapped[str]=mapped_column(String(40),default="Мої групи")
     url: Mapped[str]=mapped_column(String(500))
     permission_checked: Mapped[bool]=mapped_column(Boolean,default=False)
     created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
@@ -69,6 +70,11 @@ class ScheduledPost(Base):
     created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 
 Base.metadata.create_all(engine)
+# Lightweight additive migration for existing Render databases.
+with engine.begin() as conn:
+    group_columns={col["name"] for col in inspect(conn).get_columns("groups")}
+    if "folder" not in group_columns:
+        conn.execute(text("ALTER TABLE groups ADD COLUMN folder VARCHAR(40) NOT NULL DEFAULT 'Мої групи'"))
 app=FastAPI(title=APP_NAME)
 app.mount("/static",StaticFiles(directory="static"),name="static")
 templates=Jinja2Templates(directory="templates")
@@ -159,12 +165,12 @@ def dashboard(request:Request,db:Session=Depends(db_dep)):
     posts=db.scalars(select(ScheduledPost).where(ScheduledPost.user_id==u.id).order_by(desc(ScheduledPost.scheduled_at)).limit(50)).all()
     return render(request,"dashboard.html",{"user":u,"session":s,"groups":groups,"drafts":drafts,"messages":list(reversed(msgs)),"posts":posts})
 @app.post("/groups")
-def add_group(request:Request,title:str=Form(""),url:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
+def add_group(request:Request,title:str=Form(""),folder:str=Form("Мої групи"),url:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
     if not csrf_valid(csrf,s):raise HTTPException(403)
     url=url.strip();p=urlparse(url)
     if p.scheme not in ("https","http") or p.netloc not in ("t.me","www.t.me"):raise HTTPException(400,"Use a valid t.me link")
-    db.add(Group(user_id=u.id,title=title.strip()[:120] or p.path.strip("/") or "Telegram group",url=url));db.commit()
+    db.add(Group(user_id=u.id,title=title.strip()[:120] or p.path.strip("/") or "Telegram group",folder=folder.strip()[:40] or "Мої групи",url=url));db.commit()
     return RedirectResponse("/dashboard#groups",303)
 @app.post("/groups/import")
 async def import_groups(request:Request,csrf:str=Form(...),file:UploadFile=File(...),db:Session=Depends(db_dep)):
@@ -178,7 +184,7 @@ async def import_groups(request:Request,csrf:str=Form(...),file:UploadFile=File(
         p=urlparse(val)
         if p.scheme in ("https","http") and p.netloc in ("t.me","www.t.me"):
             exists=db.scalar(select(Group).where(Group.user_id==u.id,Group.url==val))
-            if not exists:db.add(Group(user_id=u.id,title=p.path.strip("/") or "Telegram group",url=val));added+=1
+            if not exists:db.add(Group(user_id=u.id,title=p.path.strip("/") or "Telegram group",folder="Імпортовані",url=val));added+=1
     db.commit()
     return RedirectResponse(f"/dashboard?imported={added}#groups",303)
 @app.post("/groups/{gid}/check")
