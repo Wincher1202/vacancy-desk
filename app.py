@@ -26,6 +26,7 @@ class User(Base):
     email: Mapped[str]=mapped_column(String(254),unique=True,index=True)
     password_hash: Mapped[str]=mapped_column(String(256))
     is_admin: Mapped[bool]=mapped_column(Boolean,default=False)
+    display_name: Mapped[str]=mapped_column(String(80),default="")
     created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 class LoginSession(Base):
     __tablename__="login_sessions"
@@ -34,6 +35,15 @@ class LoginSession(Base):
     user_id: Mapped[int]=mapped_column(ForeignKey("users.id",ondelete="CASCADE"),index=True)
     csrf_token: Mapped[str]=mapped_column(String(64))
     expires_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),index=True)
+class Notification(Base):
+    __tablename__="notifications"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    user_id: Mapped[int]=mapped_column(ForeignKey("users.id",ondelete="CASCADE"),index=True)
+    message: Mapped[str]=mapped_column(String(240))
+    target: Mapped[str]=mapped_column(String(80),default="/dashboard")
+    is_read: Mapped[bool]=mapped_column(Boolean,default=False,index=True)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+
 class Group(Base):
     __tablename__="groups"
     id: Mapped[int]=mapped_column(Integer,primary_key=True)
@@ -75,6 +85,9 @@ with engine.begin() as conn:
     group_columns={col["name"] for col in inspect(conn).get_columns("groups")}
     if "folder" not in group_columns:
         conn.execute(text("ALTER TABLE groups ADD COLUMN folder VARCHAR(40) NOT NULL DEFAULT 'Мої групи'"))
+    user_columns={col["name"] for col in inspect(conn).get_columns("users")}
+    if "display_name" not in user_columns:
+        conn.execute(text("ALTER TABLE users ADD COLUMN display_name VARCHAR(80) NOT NULL DEFAULT ''"))
 app=FastAPI(title=APP_NAME)
 app.mount("/static",StaticFiles(directory="static"),name="static")
 templates=Jinja2Templates(directory="templates")
@@ -104,6 +117,8 @@ def auth(request,db):
         db.delete(s);db.commit();return None,None
     return db.get(User,s.user_id),s
 def csrf_valid(token,s): return bool(s and token and hmac.compare_digest(token,s.csrf_token))
+def add_notification(db,user_id,message,target="/dashboard"):
+    db.add(Notification(user_id=user_id,message=message[:240],target=target[:80]))
 def render(request,name,ctx=None,status=200):
     c={"request":request,"app_name":APP_NAME}
     if ctx:c.update(ctx)
@@ -163,7 +178,25 @@ def dashboard(request:Request,db:Session=Depends(db_dep)):
     drafts=db.scalars(select(Draft).where(Draft.user_id==u.id).order_by(desc(Draft.updated_at))).all()
     msgs=db.scalars(select(SupportMessage).where(SupportMessage.user_id==u.id).order_by(desc(SupportMessage.created_at)).limit(30)).all()
     posts=db.scalars(select(ScheduledPost).where(ScheduledPost.user_id==u.id).order_by(desc(ScheduledPost.scheduled_at)).limit(50)).all()
-    return render(request,"dashboard.html",{"user":u,"session":s,"groups":groups,"drafts":drafts,"messages":list(reversed(msgs)),"posts":posts})
+    notifications=db.scalars(select(Notification).where(Notification.user_id==u.id).order_by(desc(Notification.created_at)).limit(30)).all()
+    unread_count=sum(1 for n in notifications if not n.is_read)
+    return render(request,"dashboard.html",{"user":u,"session":s,"groups":groups,"drafts":drafts,"messages":list(reversed(msgs)),"posts":posts,"notifications":notifications,"unread_count":unread_count})
+@app.post("/profile")
+def update_profile(request:Request,display_name:str=Form(""),csrf:str=Form(...),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    u.display_name=display_name.strip()[:80]
+    db.commit()
+    return RedirectResponse("/dashboard#profile",303)
+
+@app.post("/notifications/read")
+def read_notifications(request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    db.query(Notification).filter(Notification.user_id==u.id,Notification.is_read==False).update({Notification.is_read:True},synchronize_session=False)
+    db.commit()
+    return RedirectResponse("/dashboard#notifications",303)
+
 @app.post("/groups")
 def add_group(request:Request,title:str=Form(""),folder:str=Form("Мої групи"),url:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
@@ -318,8 +351,10 @@ async def telegram_publish_due():
                             sent=await client.post(f"https://api.telegram.org/bot{token}/sendMessage",json={"chat_id":chat,"text":post.body,"disable_web_page_preview":False})
                             sent.raise_for_status()
                         post.status="published";post.result="Опубліковано в Telegram"
+                        add_notification(db,post.user_id,f"Публікацію «{post.title}» успішно надіслано.","/dashboard#schedule")
                     except Exception as exc:
                         post.status="failed";post.result=str(exc)[:480]
+                        add_notification(db,post.user_id,f"Не вдалося опублікувати «{post.title}»: {str(exc)[:150]}","/dashboard#schedule")
                     db.commit()
         except Exception:
             pass
@@ -353,5 +388,8 @@ def admin_reply(uid:int,request:Request,body:str=Form(...),csrf:str=Form(...),db
     if not csrf_valid(csrf,s):raise HTTPException(403)
     if not db.get(User,uid):raise HTTPException(404)
     body=body.strip()
-    if body and len(body)<=4000:db.add(SupportMessage(user_id=uid,sender_id=u.id,body=body));db.commit()
+    if body and len(body)<=4000:
+        db.add(SupportMessage(user_id=uid,sender_id=u.id,body=body))
+        add_notification(db,uid,"Підтримка відповіла на ваше звернення.","/dashboard#support")
+        db.commit()
     return RedirectResponse("/admin",303)
