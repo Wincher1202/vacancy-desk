@@ -53,6 +53,7 @@ class Group(Base):
     url: Mapped[str]=mapped_column(String(500))
     telegram_chat_id: Mapped[str|None]=mapped_column(String(120),nullable=True)
     permission_checked: Mapped[bool]=mapped_column(Boolean,default=False)
+    bot_verified: Mapped[bool]=mapped_column(Boolean,default=False)
     created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 class Draft(Base):
     __tablename__="drafts"
@@ -90,6 +91,8 @@ with engine.begin() as conn:
         conn.execute(text("ALTER TABLE groups ADD COLUMN folder VARCHAR(40) NOT NULL DEFAULT 'Мої групи'"))
     if "telegram_chat_id" not in group_columns:
         conn.execute(text("ALTER TABLE groups ADD COLUMN telegram_chat_id VARCHAR(120)"))
+    if "bot_verified" not in group_columns:
+        conn.execute(text("ALTER TABLE groups ADD COLUMN bot_verified BOOLEAN NOT NULL DEFAULT FALSE"))
     user_columns={col["name"] for col in inspect(conn).get_columns("users")}
     if "display_name" not in user_columns:
         conn.execute(text("ALTER TABLE users ADD COLUMN display_name VARCHAR(80) NOT NULL DEFAULT ''"))
@@ -242,7 +245,7 @@ def add_group(request:Request,title:str=Form(""),folder:str=Form("Мої гру�
     if not csrf_valid(csrf,s):raise HTTPException(403)
     url=url.strip();p=urlparse(url)
     if p.scheme not in ("https","http") or p.netloc not in ("t.me","www.t.me"):raise HTTPException(400,"Use a valid t.me link")
-    db.add(Group(user_id=u.id,title=title.strip()[:120] or p.path.strip("/") or "Telegram group",folder=folder.strip()[:40] or "Мої групи",url=url,telegram_chat_id=telegram_chat_id.strip()[:120] or None));db.commit()
+    db.add(Group(user_id=u.id,title=title.strip()[:120] or p.path.strip("/") or "Telegram group",folder=folder.strip()[:40] or "Мої групи",url=url,telegram_chat_id=telegram_chat_id.strip()[:120] or None,bot_verified=False));db.commit()
     return RedirectResponse("/chats",303)
 @app.post("/groups/import")
 async def import_groups(request:Request,csrf:str=Form(...),links_text:str=Form(""),file:UploadFile|None=File(None),db:Session=Depends(db_dep)):
@@ -278,6 +281,39 @@ def confirm_group_permission(gid:int,request:Request,csrf:str=Form(...),confirme
     g.permission_checked=True
     db.commit()
     return RedirectResponse("/chats?permission=confirmed",303)
+
+@app.post("/groups/{gid}/verify-bot")
+async def verify_group_bot(gid:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    group=db.scalar(select(Group).where(Group.id==gid,Group.user_id==u.id))
+    if not group:raise HTTPException(404)
+    if not group.permission_checked:raise HTTPException(400,"Сначала подтверди разрешение администратора группы.")
+    token=os.getenv("TELEGRAM_BOT_TOKEN","").strip()
+    if not token:raise HTTPException(503,"TELEGRAM_BOT_TOKEN не настроен на сервере.")
+    chat_id=(group.telegram_chat_id or "").strip()
+    if not chat_id:
+        path=urlparse(group.url).path.strip("/")
+        if path and "/" not in path and not path.startswith(("+","joinchat","c/")):chat_id="@"+path
+    if not chat_id:raise HTTPException(400,"Укажи числовой Chat ID для приватной группы.")
+    async with httpx.AsyncClient(timeout=15) as client:
+        me=await client.get(f"https://api.telegram.org/bot{token}/getMe")
+        me_data=me.json()
+        if not me.is_success or not me_data.get("ok"):raise HTTPException(502,"Не удалось проверить Telegram-бота.")
+        bot_id=me_data["result"]["id"]
+        member=await client.get(f"https://api.telegram.org/bot{token}/getChatMember",params={"chat_id":chat_id,"user_id":bot_id})
+        data=member.json()
+        if not member.is_success or not data.get("ok"):
+            group.bot_verified=False;db.commit()
+            raise HTTPException(400,"Telegram не подтвердил доступ бота к этому чату. Проверь Chat ID и добавление бота.")
+        info=data.get("result") or {}
+        status=info.get("status")
+        allowed=status in ("administrator","creator")
+        if status=="administrator" and info.get("can_post_messages") is False:allowed=False
+        group.bot_verified=allowed
+        db.commit()
+        if not allowed:raise HTTPException(400,"Бот должен быть администратором группы/канала с правом публикации.")
+    return RedirectResponse("/chats?bot_verified=1",303)
 
 @app.post("/groups/{gid}/delete")
 def del_group(gid:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
@@ -370,7 +406,7 @@ async def publish_due_posts():
                             group=db.get(Group,post.group_id) if post else None
                             if not post: continue
                             user_id=post.user_id
-                            if not group or group.user_id!=user_id or not group.permission_checked:
+                            if not group or group.user_id!=user_id or not group.permission_checked or not group.bot_verified:
                                 post.status="failed"; post.result="Чат не найден или разрешение администратора не подтверждено."
                                 add_notification(db,user_id,"Публикация остановлена: проверь чат и разрешение.","/dashboard#schedule"); db.commit(); continue
                             chat_id=(group.telegram_chat_id or "").strip()
