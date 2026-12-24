@@ -218,13 +218,13 @@ async def import_groups(request:Request,csrf:str=Form(...),links_text:str=Form("
         if file.size and file.size>1024*1024:raise HTTPException(413,"File too large")
         raw += "\\n" + (await file.read()).decode("utf-8-sig",errors="ignore")
     # Extract each Telegram link independently, including links pasted on one line.
-    links=re.findall(r"https?://(?:www\\.)?t\\.me/[A-Za-z0-9_+/-]+",raw,re.IGNORECASE)
+    links=re.findall(r"https?://(?:www\.)?t\.me/[A-Za-z0-9_+/-]+",raw,re.IGNORECASE)
     added=0
     for val in dict.fromkeys(link.rstrip("/") if not link.rstrip("/").endswith("joinchat") else link for link in links):
         p=urlparse(val)
         path=p.path.strip("/")
         if not path:continue
-        private=path.startswith("+") or path.startswith("joinchat/")
+        private=path.startswith("+") or path.startswith("joinchat")
         exists=db.scalar(select(Group).where(Group.user_id==u.id,Group.url==val))
         if not exists:
             db.add(Group(user_id=u.id,title=path.split("/")[-1][:120] or "Telegram group",
