@@ -216,7 +216,7 @@ async def import_groups(request:Request,csrf:str=Form(...),links_text:str=Form("
     raw=links_text or ""
     if file is not None:
         if file.size and file.size>1024*1024:raise HTTPException(413,"File too large")
-        raw += "\\n" + (await file.read()).decode("utf-8-sig",errors="ignore")
+        raw += "\n" + (await file.read()).decode("utf-8-sig",errors="ignore")
     # Extract each Telegram link independently, including links pasted on one line.
     links=re.findall(r"https?://(?:www\.)?t\.me/[A-Za-z0-9_+/-]+",raw,re.IGNORECASE)
     added=0
