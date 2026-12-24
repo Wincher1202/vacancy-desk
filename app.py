@@ -213,7 +213,8 @@ def dashboard(request:Request,db:Session=Depends(db_dep)):
     if not u:return RedirectResponse("/login",303)
     groups=db.scalars(select(Group).where(Group.user_id==u.id).order_by(Group.title.asc())).all()
     posts=db.scalars(select(ScheduledPost).where(ScheduledPost.user_id==u.id).order_by(desc(ScheduledPost.scheduled_at)).limit(60)).all()
-    return render(request,"dashboard.html",{"user":u,"session":s,"groups":groups,"posts":posts})
+    drafts=db.scalars(select(Draft).where(Draft.user_id==u.id).order_by(desc(Draft.updated_at))).all()
+    return render(request,"dashboard.html",{"user":u,"session":s,"groups":groups,"posts":posts,"drafts":drafts})
 
 @app.get("/chats")
 def chats_page(request:Request,db:Session=Depends(db_dep)):
@@ -407,6 +408,18 @@ def save_draft(request:Request,title:str=Form(...),body:str=Form(...),csrf:str=F
     if not csrf_valid(csrf,s):raise HTTPException(403)
     if body.strip():db.add(Draft(user_id=u.id,title=title.strip()[:160] or "Вакансія",body=body.strip()));db.commit()
     return RedirectResponse("/dashboard#drafts",303)
+@app.post("/drafts/{did}/update")
+def update_draft(did:int,request:Request,title:str=Form(...),body:str=Form(...),csrf:str=Form(...),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    draft=db.scalar(select(Draft).where(Draft.id==did,Draft.user_id==u.id))
+    if not draft:raise HTTPException(404)
+    if not body.strip() or len(body)>3900:raise HTTPException(400,"Текст має бути від 1 до 3900 символів.")
+    draft.title=title.strip()[:160] or "Вакансія"
+    draft.body=body.strip();draft.updated_at=datetime.now(timezone.utc)
+    db.commit()
+    return RedirectResponse("/dashboard#drafts",303)
+
 @app.post("/drafts/{did}/delete")
 def del_draft(did:int,request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
