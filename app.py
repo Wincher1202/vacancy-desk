@@ -1,8 +1,9 @@
-import os, secrets, hashlib, hmac, csv, io, asyncio, re
+import os, secrets, hashlib, hmac, csv, io, asyncio, re, base64
 import httpx
+import jwt
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlencode
 from fastapi import FastAPI, Request, Form, Depends, HTTPException, UploadFile, File
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -55,6 +56,25 @@ class Group(Base):
     permission_checked: Mapped[bool]=mapped_column(Boolean,default=False)
     bot_verified: Mapped[bool]=mapped_column(Boolean,default=False)
     created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class TelegramIdentity(Base):
+    __tablename__="telegram_identities"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    user_id: Mapped[int]=mapped_column(ForeignKey("users.id",ondelete="CASCADE"),unique=True,index=True)
+    telegram_id: Mapped[str]=mapped_column(String(64),unique=True,index=True)
+    username: Mapped[str]=mapped_column(String(64),default="")
+    first_name: Mapped[str]=mapped_column(String(120),default="")
+    photo_url: Mapped[str]=mapped_column(String(500),default="")
+    connected_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+
+class TelegramOIDCState(Base):
+    __tablename__="telegram_oidc_states"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True)
+    state_hash: Mapped[str]=mapped_column(String(64),unique=True,index=True)
+    user_id: Mapped[int]=mapped_column(ForeignKey("users.id",ondelete="CASCADE"),index=True)
+    nonce: Mapped[str]=mapped_column(String(128))
+    code_verifier: Mapped[str]=mapped_column(String(128))
+    expires_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),index=True)
+
 class Draft(Base):
     __tablename__="drafts"
     id: Mapped[int]=mapped_column(Integer,primary_key=True)
@@ -207,7 +227,8 @@ def profile_page(request:Request,db:Session=Depends(db_dep)):
     u,s=auth(request,db)
     if not u:return RedirectResponse("/login",303)
     groups=db.scalars(select(Group).where(Group.user_id==u.id)).all()
-    return render(request,"profile.html",{"user":u,"session":s,"nav_chat_count":len(groups)})
+    telegram_identity=db.scalar(select(TelegramIdentity).where(TelegramIdentity.user_id==u.id))
+    return render(request,"profile.html",{"user":u,"session":s,"nav_chat_count":len(groups),"telegram_identity":telegram_identity})
 @app.post("/profile")
 def update_profile(request:Request,display_name:str=Form(""),csrf:str=Form(...),db:Session=Depends(db_dep)):
     u,s=require_user(request,db)
@@ -230,6 +251,64 @@ def change_password(request:Request,current_password:str=Form(...),new_password:
     db.query(LoginSession).filter(LoginSession.user_id==u.id,LoginSession.id!=s.id).delete(synchronize_session=False)
     db.commit()
     return RedirectResponse("/profile?password_changed=1",303)
+
+@app.get("/telegram/connect")
+def telegram_connect(request:Request,db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    client_id=os.getenv("TELEGRAM_OIDC_CLIENT_ID","").strip()
+    base_url=os.getenv("PUBLIC_BASE_URL","").strip().rstrip("/")
+    if not client_id or not os.getenv("TELEGRAM_OIDC_CLIENT_SECRET","").strip() or not base_url:
+        raise HTTPException(503,"Telegram Login не настроен: нужны TELEGRAM_OIDC_CLIENT_ID, TELEGRAM_OIDC_CLIENT_SECRET и PUBLIC_BASE_URL.")
+    state=secrets.token_urlsafe(32); nonce=secrets.token_urlsafe(32); verifier=secrets.token_urlsafe(48)
+    challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    db.add(TelegramOIDCState(state_hash=hash_text(state),user_id=u.id,nonce=nonce,code_verifier=verifier,expires_at=datetime.now(timezone.utc)+timedelta(minutes=10)));db.commit()
+    callback=base_url+"/telegram/callback"
+    params={"client_id":client_id,"redirect_uri":callback,"response_type":"code","scope":"openid profile","state":state,"nonce":nonce,"code_challenge":challenge,"code_challenge_method":"S256"}
+    return RedirectResponse("https://oauth.telegram.org/auth?"+urlencode(params),303)
+
+@app.get("/telegram/callback")
+async def telegram_callback(request:Request,state:str="",code:str="",error:str="",db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if error: raise HTTPException(400,"Telegram Login отменён или не выполнен.")
+    if not state or not code:raise HTTPException(400,"Telegram не вернул код авторизации.")
+    pending=db.scalar(select(TelegramOIDCState).where(TelegramOIDCState.state_hash==hash_text(state),TelegramOIDCState.user_id==u.id))
+    if not pending:raise HTTPException(400,"Ссылка авторизации недействительна или уже использована.")
+    expires=pending.expires_at
+    if expires.tzinfo is None:expires=expires.replace(tzinfo=timezone.utc)
+    if expires<datetime.now(timezone.utc):db.delete(pending);db.commit();raise HTTPException(400,"Время авторизации истекло. Попробуй ещё раз.")
+    nonce=pending.nonce; verifier=pending.code_verifier; db.delete(pending); db.commit()
+    client_id=os.getenv("TELEGRAM_OIDC_CLIENT_ID","").strip(); secret=os.getenv("TELEGRAM_OIDC_CLIENT_SECRET","").strip()
+    base_url=os.getenv("PUBLIC_BASE_URL","").strip().rstrip("/")
+    callback=base_url+"/telegram/callback"
+    async with httpx.AsyncClient(timeout=20) as client:
+        token_response=await client.post("https://oauth.telegram.org/token",auth=(client_id,secret),data={"grant_type":"authorization_code","code":code,"redirect_uri":callback,"client_id":client_id,"code_verifier":verifier})
+    token_data=token_response.json()
+    if not token_response.is_success or not token_data.get("id_token"):raise HTTPException(400,"Telegram не подтвердил авторизацию.")
+    try:
+        signing_key=jwt.PyJWKClient("https://oauth.telegram.org/.well-known/jwks.json").get_signing_key_from_jwt(token_data["id_token"]).key
+        claims=jwt.decode(token_data["id_token"],signing_key,algorithms=["RS256"],audience=client_id,issuer="https://oauth.telegram.org")
+        if not hmac.compare_digest(str(claims.get("nonce","")),nonce):raise ValueError("Invalid nonce")
+    except Exception:raise HTTPException(400,"Не удалось проверить подпись или данные Telegram Login.")
+    telegram_id=str(claims.get("sub") or "")
+    if not telegram_id:raise HTTPException(400,"Telegram не вернул идентификатор аккаунта.")
+    linked=db.scalar(select(TelegramIdentity).where(TelegramIdentity.telegram_id==telegram_id))
+    if linked and linked.user_id!=u.id:raise HTTPException(409,"Этот Telegram уже подключён к другому аккаунту VACANCY DESK.")
+    identity=db.scalar(select(TelegramIdentity).where(TelegramIdentity.user_id==u.id))
+    if identity and identity.telegram_id!=telegram_id:db.delete(identity);db.flush();identity=None
+    if not identity:identity=TelegramIdentity(user_id=u.id,telegram_id=telegram_id)
+    identity.username=str(claims.get("preferred_username") or "")[:64]
+    identity.first_name=str(claims.get("given_name") or claims.get("name") or "")[:120]
+    identity.photo_url=str(claims.get("picture") or "")[:500]
+    db.add(identity);db.commit()
+    return RedirectResponse("/profile?telegram_connected=1",303)
+
+@app.post("/telegram/disconnect")
+def telegram_disconnect(request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
+    u,s=require_user(request,db)
+    if not csrf_valid(csrf,s):raise HTTPException(403)
+    identity=db.scalar(select(TelegramIdentity).where(TelegramIdentity.user_id==u.id))
+    if identity:db.delete(identity);db.commit()
+    return RedirectResponse("/profile?telegram_disconnected=1",303)
 
 @app.post("/notifications/read")
 def read_notifications(request:Request,csrf:str=Form(...),db:Session=Depends(db_dep)):
