@@ -5,3 +5,5 @@
 .folder-tag{display:inline-block!important;width:max-content;background:#263b5d;color:#c3d3f2!important;border-radius:20px;padding:2px 8px;font-size:10px!important;margin:5px 0}.list article>div{min-width:0;flex:1}
 
 .notification-row.unread{background:#192d49;border-radius:10px;padding:12px;margin:7px 0;border:1px solid #49638a}.notification-row a{color:#a9c1ff;white-space:nowrap}.profile span{min-width:0;overflow-wrap:anywhere}.profile span small{display:block;color:#91a5c5;font-size:10px}button:disabled{opacity:.45;cursor:not-allowed}
+
+.folder-heading{font-size:12px;letter-spacing:.8px;text-transform:uppercase;color:#9db5e5;margin:18px 0 4px;padding:7px 9px;border-bottom:1px solid #2a3e5d}.folder-heading:first-child{margin-top:8px}
