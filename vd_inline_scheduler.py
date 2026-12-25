@@ -47,11 +47,14 @@ def process_due_deliveries():
                 .first()
             )
             if pending:
-                next_slot = slot + timedelta(seconds=schedule.interval_seconds)
-                if next_slot <= now:
-                    missed = int((now - next_slot).total_seconds() // schedule.interval_seconds) + 1
-                    next_slot += timedelta(seconds=missed * schedule.interval_seconds)
-                schedule.next_run_at = next_slot
+                # A round is still waiting to be delivered to all selected chats.
+                # Do not create another round while this one is unfinished.
+                if schedule.interval_seconds > 0:
+                    next_slot = slot + timedelta(seconds=schedule.interval_seconds)
+                    if next_slot <= now:
+                        missed = int((now - next_slot).total_seconds() // schedule.interval_seconds) + 1
+                        next_slot += timedelta(seconds=missed * schedule.interval_seconds)
+                    schedule.next_run_at = next_slot
                 continue
 
             message = DB.session.get(Message, schedule.message_id)
@@ -112,18 +115,44 @@ def process_due_deliveries():
         # Deliver only due rows belonging to active schedules (or completed
         # one-time schedules). dispatch_one retains Telegram permission and
         # FloodWait safeguards and records each result in History.
-        queued = (
-            Delivery.query.join(Schedule, Delivery.schedule_id == Schedule.id)
-            .filter(Delivery.status == "queued")
-            .filter(Delivery.scheduled_for <= now)
-            .filter(
-                (Schedule.status == "active")
-                | ((Schedule.status == "completed") & (Schedule.interval_seconds == 0))
+        # Never overlap Telegram sends. The next queued message may start only
+        # after the configured interval has elapsed since the previous attempt.
+        in_progress = Delivery.query.filter_by(status="in_progress").first()
+        queued = []
+        if not in_progress:
+            candidate = (
+                Delivery.query.join(Schedule, Delivery.schedule_id == Schedule.id)
+                .filter(Delivery.status == "queued")
+                .filter(Delivery.scheduled_for <= now)
+                .filter(
+                    (Schedule.status == "active")
+                    | ((Schedule.status == "completed") & (Schedule.interval_seconds == 0))
+                )
+                .order_by(Delivery.scheduled_for.asc(), Delivery.id.asc())
+                .first()
             )
-            .order_by(Delivery.scheduled_for.asc(), Delivery.id.asc())
-            .limit(1)
-            .all()
-        )
+
+            if candidate:
+                candidate_schedule = DB.session.get(Schedule, candidate.schedule_id)
+                interval = max(0, int(candidate_schedule.interval_seconds or 0)) if candidate_schedule else 0
+                last_attempt = (
+                    Delivery.query.filter(Delivery.started_at.isnot(None))
+                    .order_by(Delivery.started_at.desc(), Delivery.id.desc())
+                    .first()
+                )
+                next_allowed_at = (
+                    last_attempt.started_at + timedelta(seconds=interval)
+                    if last_attempt and interval > 0
+                    else now
+                )
+                if next_allowed_at <= now:
+                    queued = [candidate]
+                else:
+                    log.info(
+                        "Global dispatch interval active; next delivery allowed at %s UTC",
+                        next_allowed_at.isoformat(),
+                    )
+
         ids = [row.id for row in queued]
 
     for delivery_id in ids:
