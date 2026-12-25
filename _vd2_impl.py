@@ -233,8 +233,8 @@ input,textarea,select{background:rgba(5,16,29,.72);color:#f1f8ff;border:1px soli
 {% elif page=='send' %}<div class="head"><div><div class="eyebrow">QUICK PUBLISH</div><h1>Новая отправка</h1><p class="muted">Выбери сохранённые чаты, напиши текст и отправь один раз.</p></div></div><div class="panel"><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Текст сообщения<textarea name="body" required maxlength="4000" placeholder="Вставь текст публикации…"></textarea></label><div class="head"><h2>Куда отправить</h2><div class="actions"><button type="button" class="btn secondary" onclick="toggleChecks('send_chat_ids',true)">Выбрать все</button><button type="button" class="btn secondary" onclick="toggleChecks('send_chat_ids',false)">Снять все</button></div></div>{% for c in chats %}<label class="row chat"><input type="checkbox" name="send_chat_ids" value="{{ c.id }}" checked><span class="grow"><b>{{ c.title }}</b><small>{{ c.kind }}</small></span><span class="pill sent">Можно публиковать</span></label>{% else %}<div class="empty">Нет выбранных чатов. Сначала открой «Чаты» и сохрани выбор.</div>{% endfor %}<button class="btn" {% if not chats %}disabled{% endif %}>Отправить выбранным чатам</button></form></div><div class="notice">Отправляй только в чаты, где у тебя есть разрешение на публикацию и где такие сообщения ожидаемы. За один запуск можно выбрать до 10 чатов; отправка идёт последовательно.</div>
 {% elif page=='schedules' %}
 <div class="head">
-  <div><div class="eyebrow">PUBLICATION CONTROL</div><h1>Автопубликации</h1><p class="muted">Отдельный интервал и время запуска для каждого выбранного чата.</p></div>
-  <span class="pill sent">Europe / Kyiv</span>
+  <div><div class="eyebrow">PUBLICATION CONTROL</div><h1>Автопубликации</h1><p class="muted">Одна группа — одно действующее расписание. Новая настройка заменяет прежнюю.</p></div>
+  <form method="post" action="{{ url_for('stop_all_schedules') }}" onsubmit="return confirm('Остановить все активные автопубликации?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn secondary">■ Остановить всё</button></form>
 </div>
 <div class="panel">
   <h2>Создать автопубликацию</h2>
@@ -272,7 +272,7 @@ input,textarea,select{background:rgba(5,16,29,.72);color:#f1f8ff;border:1px soli
   {% endif %}
 </div>
 <div class="panel">
-  <div class="head"><div><h2>Таблица кампаний</h2><p class="muted small">Каждый чат хранит собственный интервал и время следующего запуска.</p></div><span class="pill">{{ schedules|length }} настроек</span></div>
+  <div class="head"><div><h2>Таблица кампаний</h2><p class="muted small">Одна группа — одна настройка. При создании новой старое расписание этой группы удаляется, история остаётся.</p></div><span class="pill">{{ schedules|length }} настроек</span></div>
   <div class="table-wrap"><table class="table schedule-table">
     <thead><tr><th>Чат</th><th>Публикация</th><th>Интервал</th><th>Следующий запуск</th><th>Статус</th><th>Действие</th></tr></thead>
     <tbody>
@@ -284,7 +284,7 @@ input,textarea,select{background:rgba(5,16,29,.72);color:#f1f8ff;border:1px soli
         <td>{% if s.interval_seconds==0 %}Один раз{% else %}Каждые {{ s.interval_seconds//60 }} мин{% endif %}</td>
         <td>{{ s.next_run_at|kyivtime }}<small class="muted">Киев</small></td>
         <td><span class="pill {{ s.status }}">{{ {'active':'Активно','paused':'Пауза','completed':'Завершено'}.get(s.status,s.status) }}</span>{% if s.paused_reason %}<small class="muted">{{ s.paused_reason }}</small>{% endif %}</td>
-        <td>{% if s.status!='completed' %}<form method="post" action="{{ url_for('schedule_action',sid=s.id,action='pause' if s.status=='active' else 'resume') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn secondary">{{ 'Пауза' if s.status=='active' else 'Продолжить' }}</button></form>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td><div class="actions">{% if s.status!='completed' %}<form method="post" action="{{ url_for('schedule_action',sid=s.id,action='pause' if s.status=='active' else 'resume') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn secondary">{{ 'Остановить' if s.status=='active' else 'Продолжить' }}</button></form>{% endif %}<form method="post" action="{{ url_for('schedule_action',sid=s.id,action='delete') }}" onsubmit="return confirm('Удалить расписание этой группы? История отправок останется.')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn secondary">Удалить</button></form></div></td>
       </tr>
       {% endfor %}
     {% else %}
@@ -469,17 +469,28 @@ def schedules():
                 raw_start=request.form.get("start_"+str(cid),"").strip()
                 start=local_utc(raw_start) if raw_start else now
 
-                # A new campaign for a chat replaces its previous active
-                # campaign. Otherwise an old 1-minute schedule would continue
-                # running alongside the newly-created 5-minute schedule.
+                # Exactly one configuration per chat: remove every older
+                # schedule for this chat (active, paused or completed). Keep
+                # delivery history by detaching its rows before deleting schedule.
                 previous = (
                     Schedule.query.join(ScheduleChat, ScheduleChat.schedule_id == Schedule.id)
-                    .filter(ScheduleChat.chat_id == cid, Schedule.status == "active")
+                    .filter(ScheduleChat.chat_id == cid, Schedule.user_id == current_user.id)
                     .all()
                 )
                 for old_schedule in previous:
-                    old_schedule.status = "paused"
-                    old_schedule.paused_reason = "Заменено новым расписанием для этого чата"
+                    in_flight = Delivery.query.filter_by(
+                        schedule_id=old_schedule.id, status="in_progress"
+                    ).first()
+                    if in_flight:
+                        raise ValueError("Для этой группы ещё выполняется отправка. Подожди завершения и повтори сохранение.")
+                    Delivery.query.filter_by(schedule_id=old_schedule.id, status="queued").update(
+                        {"status": "paused", "error": "Отменено: создано новое расписание для этой группы"},
+                        synchronize_session=False,
+                    )
+                    Delivery.query.filter_by(schedule_id=old_schedule.id).update(
+                        {"schedule_id": None}, synchronize_session=False
+                    )
+                    DB.session.delete(old_schedule)
 
                 m=Message(user_id=current_user.id,title="Автопубликация",body=body,parse_mode=request.form.get("parse_mode","html"))
                 DB.session.add(m)
@@ -497,12 +508,45 @@ def schedules():
     rows=Schedule.query.filter_by(user_id=current_user.id).order_by(Schedule.id.desc()).all()
     return page("schedules","Автопубликации",schedules=rows,chats=chats)
 
+@flask_app.post("/schedules/stop-all")
+@login_required
+def stop_all_schedules():
+    active = Schedule.query.filter_by(user_id=current_user.id, status="active").all()
+    for s in active:
+        s.status = "paused"
+        s.paused_reason = "Остановлено владельцем: все рассылки"
+        Delivery.query.filter_by(schedule_id=s.id, status="queued").update(
+            {"status": "paused", "error": "Отменено владельцем: все рассылки остановлены"},
+            synchronize_session=False,
+        )
+    DB.session.commit()
+    flash(f"Остановлено расписаний: {len(active)}. Уже начатая отправка может завершиться.")
+    return redirect(url_for("schedules"))
+
 @flask_app.post("/schedules/<int:sid>/<action>")
 @login_required
 def schedule_action(sid,action):
     s=Schedule.query.filter_by(id=sid,user_id=current_user.id).first_or_404()
-    if action=="pause":s.status="paused";s.paused_reason="Остановлено владельцем"
-    elif action=="resume":s.status="active";s.paused_reason=None;s.next_run_at=max(s.next_run_at,datetime.now(timezone.utc))
+    if action=="pause":
+        s.status="paused";s.paused_reason="Остановлено владельцем"
+        Delivery.query.filter_by(schedule_id=s.id, status="queued").update(
+            {"status": "paused", "error": "Отменено владельцем: расписание остановлено"},
+            synchronize_session=False,
+        )
+    elif action=="resume":
+        s.status="active";s.paused_reason=None;s.next_run_at=max(s.next_run_at,datetime.now(timezone.utc))
+    elif action=="delete":
+        if Delivery.query.filter_by(schedule_id=s.id, status="in_progress").first():
+            flash("Удаление пока невозможно: отправка уже выполняется. Останови расписание и повтори позже.", "error")
+            return redirect(url_for("schedules"))
+        Delivery.query.filter_by(schedule_id=s.id, status="queued").update(
+            {"status": "paused", "error": "Отменено: расписание удалено"},
+            synchronize_session=False,
+        )
+        Delivery.query.filter_by(schedule_id=s.id).update(
+            {"schedule_id": None}, synchronize_session=False
+        )
+        DB.session.delete(s)
     else:abort(404)
     DB.session.commit();return redirect(url_for("schedules"))
 
