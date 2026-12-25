@@ -78,6 +78,7 @@ services:
     name: vacancy-desk-queue
     plan: free
     region: oregon
+    ipAllowList: []
     maxmemoryPolicy: noeviction
 
 databases:
