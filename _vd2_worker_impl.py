@@ -30,7 +30,11 @@ def enqueue_due_jobs():
                     with DB.session.begin_nested():DB.session.add(row);DB.session.flush()
                     queued.append((row.id,key))
                 except IntegrityError:continue
-            s.next_run_at=max(slot+timedelta(seconds=s.interval_seconds),now+timedelta(seconds=s.interval_seconds))
+            if s.interval_seconds<=0:
+                s.status="completed"
+                s.paused_reason=None
+            else:
+                s.next_run_at=max(slot+timedelta(seconds=s.interval_seconds),now+timedelta(seconds=s.interval_seconds))
         DB.session.commit()
         for log_id,key in queued:queue.enqueue(dispatch_one,log_id,job_id="vd2-"+key,result_ttl=86400,failure_ttl=86400)
         # Re-enqueue only database rows that never reached Redis. Existing failed jobs are never retried.
