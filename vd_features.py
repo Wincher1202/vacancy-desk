@@ -18,9 +18,11 @@ async def _can_publish(client, entity, me):
         permissions = await client.get_permissions(entity, me)
         if bool(getattr(permissions, "is_creator", False) or getattr(permissions, "is_admin", False)):
             return True
-        # In groups/supergroups, ordinary members can usually post.
-        # Telethon's effective permissions explicitly expose send_messages.
-        return getattr(permissions, "send_messages", None) is True
+        # Telethon returns ChatBannedRights here: True means the
+        # participant is restricted from sending. False/None means allowed.
+        # Ordinary members do not need admin rights in groups where posting
+        # is enabled for members.
+        return not bool(getattr(permissions, "send_messages", False))
     except Exception:
         return False
 
