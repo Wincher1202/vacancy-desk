@@ -144,7 +144,7 @@ async def _folder_sync(connection, selected_chats):
         await client.disconnect()
 
 def _parse_links(raw):
-    found = re.findall(r"(?:https?://)?(?:www\.)?(?:t\.me|telegram\.me)/([A-Za-z0-9_+/-]+)", raw or "", flags=re.I)
+    found = re.findall(r"(?:https?://)?(?:www\.)?(?:t\.me|telegram\.me)/([A-Za-z0-9_+-]+?)(?=https?://|[/?#\s]|$)", raw or "", flags=re.I)
     handles, skipped = [], 0
     for item in found:
         item = item.strip("/")
