@@ -104,7 +104,7 @@ def process_due_deliveries():
                 | ((Schedule.status == "completed") & (Schedule.interval_seconds == 0))
             )
             .order_by(Delivery.scheduled_for.asc(), Delivery.id.asc())
-            .limit(100)
+            .limit(1)
             .all()
         )
         ids = [row.id for row in queued]
@@ -125,14 +125,14 @@ def start_scheduler():
         _scheduler.add_job(
             process_due_deliveries,
             trigger="interval",
-            seconds=5,
+            seconds=15,
             id="vacancy-desk-inline-scheduler",
             max_instances=1,
             coalesce=True,
             misfire_grace_time=60,
         )
         _scheduler.start()
-        log.info("Inline schedule processor started (5-second polling, no Redis).")
+        log.info("Inline schedule processor started (15-second polling, one delivery per tick, no Redis).")
 
 
 start_scheduler()
