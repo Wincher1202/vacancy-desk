@@ -225,42 +225,46 @@ input,textarea,select{background:rgba(5,16,29,.72);color:#f1f8ff;border:1px soli
 @media(max-width:1050px){.grid{grid-template-columns:repeat(2,1fr)}.content{padding:28px 24px}}
 @media(max-width:850px){.side{width:70px;padding:17px 7px}.brand{font-size:0;margin:0 0 30px}.brand:after{content:'V';font-size:20px}.nav a{font-size:0;text-align:center;justify-content:center;padding:13px}.nav a:before{width:8px;height:8px}.main{margin-left:70px;width:calc(100% - 70px)}header{padding:0 17px}.content{padding:22px 15px}.two{grid-template-columns:1fr}}
 @media(max-width:700px){.layout{display:block}.side{position:sticky;inset:0 auto auto;width:100%;height:auto;padding:9px 10px;display:flex;align-items:center;gap:10px;z-index:40;border-right:0;border-bottom:1px solid var(--line)}.brand{font-size:11px;margin:0;white-space:nowrap}.brand:after{display:none}.nav{display:flex;gap:3px;overflow-x:auto;flex:1;scrollbar-width:none}.nav::-webkit-scrollbar{display:none}.nav a{font-size:11px;white-space:nowrap;padding:9px 10px;gap:0}.nav a:before{display:none}.side form{position:static!important;margin:0}.side form button{padding:8px 10px;min-width:0;font-size:11px}.main{margin:0;width:100%}.content{padding:19px 12px 45px}.head{align-items:flex-start;flex-direction:column}.head .actions{flex-wrap:wrap}header{height:61px;padding:0 13px}.panel,.stat{padding:17px;border-radius:15px}.grid{gap:10px}.stat strong{font-size:25px}.table{display:block;overflow-x:auto;white-space:nowrap}}
-</style></head><body><canvas id="snowfall" aria-hidden="true"></canvas>{% if page=='login' %}<div class="auth"><div class="panel"><div class="brand">VACANCY <b>DESK</b></div><div class="eyebrow">PRIVATE WORKSPACE</div><h1>Вход в приложение</h1><p class="muted">Доступ только для владельца.</p><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Email<input type="email" name="email" required></label><label>Пароль<input type="password" name="password" required></label><button class="btn">Войти →</button></form></div></div>{% else %}<div class="layout"><aside class="side"><div class="brand">VACANCY <b>DESK</b></div><nav class="nav">{% for key,label in [('dashboard','Обзор'),('telegram','Telegram'),('chats','Чаты'),('send','Отправка'),('messages','Сообщения'),('schedules','Автопубликации'),('history','История'),('settings','Настройки')] %}<a class="{{ 'on' if page==key else '' }}" href="{{ url_for(key) }}">{{ label }}</a>{% endfor %}</nav><form method="post" action="{{ url_for('logout') }}" style="position:absolute;bottom:25px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn secondary">Выйти</button></form></aside><main class="main"><header><div><div class="eyebrow">PERSONAL TELEGRAM PUBLISHER</div><b>{{ title }}</b></div><span class="muted small">{{ current_user.email }}</span></header><div class="content">{% endif %}
+</style></head><body><canvas id="snowfall" aria-hidden="true"></canvas>{% if page=='login' %}<div class="auth"><div class="panel"><div class="brand">VACANCY <b>DESK</b></div><div class="eyebrow">PRIVATE WORKSPACE</div><h1>Вход в приложение</h1><p class="muted">Доступ только для владельца.</p><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Email<input type="email" name="email" required></label><label>Пароль<input type="password" name="password" required></label><button class="btn">Войти →</button></form></div></div>{% else %}<div class="layout"><aside class="side"><div class="brand">VACANCY <b>DESK</b></div><nav class="nav">{% for key,label in [('dashboard','Обзор'),('telegram','Telegram'),('chats','Чаты'),('send','Отправка'),('schedules','Автопубликации'),('history','История'),('settings','Настройки')] %}<a class="{{ 'on' if page==key else '' }}" href="{{ url_for(key) }}">{{ label }}</a>{% endfor %}</nav><form method="post" action="{{ url_for('logout') }}" style="position:absolute;bottom:25px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn secondary">Выйти</button></form></aside><main class="main"><header><div><div class="eyebrow">PERSONAL TELEGRAM PUBLISHER</div><b>{{ title }}</b></div><span class="muted small">{{ current_user.email }}</span></header><div class="content">{% endif %}
 {% with fs=get_flashed_messages(with_categories=true) %}{% for cat,msg in fs %}<div class="flash {{ 'error' if cat=='error' else '' }}">{{ msg }}</div>{% endfor %}{% endwith %}
-{% if page=='dashboard' %}<div class="head"><div><div class="eyebrow">OVERVIEW / TODAY</div><h1>Панель публикаций</h1><p class="muted">Управление твоими Telegram-каналами и группами.</p></div><a class="btn" href="{{ url_for('schedules') }}">＋ Новое расписание</a></div><div class="grid"><div class="stat">Доступные чаты<strong>{{ chat_count }}</strong><span class="muted small">с правом публикации</span></div><div class="stat">Активные расписания<strong>{{ active_count }}</strong></div><div class="stat">Telegram<strong>{{ 'ONLINE' if connected else 'OFFLINE' }}</strong></div><div class="stat">Последние записи<strong>{{ log_count }}</strong></div></div><div class="panel"><h2>Быстрый старт</h2><p class="muted">1. Подключи Telegram → 2. Синхронизируй чаты → 3. Создай сообщение → 4. Настрой расписание.</p></div>
+{% if page=='dashboard' %}<div class="head"><div><div class="eyebrow">OVERVIEW / TODAY</div><h1>Панель публикаций</h1><p class="muted">Управление твоими Telegram-каналами и группами.</p></div><a class="btn" href="{{ url_for('schedules') }}">＋ Новое расписание</a></div><div class="grid"><div class="stat">Доступные чаты<strong>{{ chat_count }}</strong><span class="muted small">с правом публикации</span></div><div class="stat">Активные расписания<strong>{{ active_count }}</strong></div><div class="stat">Telegram<strong>{{ 'ONLINE' if connected else 'OFFLINE' }}</strong></div><div class="stat">Последние записи<strong>{{ log_count }}</strong></div></div><div class="panel"><h2>Быстрый старт</h2><p class="muted">1. Подключи Telegram → 2. Синхронизируй чаты → 3. Создай автопубликацию → 4. Выбери чаты и время.</p></div>
 {% elif page=='telegram' %}<div class="head"><div><div class="eyebrow">ACCOUNT CONNECTION</div><h1>Личный Telegram</h1><p class="muted">Код и пароль 2FA вводятся только в этом приложении.</p></div><span class="pill {{ 'sent' if conn and conn.status=='connected' else 'paused' }}">{{ 'Подключён' if conn and conn.status=='connected' else 'Не подключён' }}</span></div><div class="panel" style="max-width:650px">{% if conn and conn.status=='connected' %}<h2>Telegram подключён</h2><p class="muted">{{ conn.phone_masked }}</p><form method="post" onsubmit="return confirm('Отключить Telegram?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn danger" name="action" value="disconnect">Отключить</button></form>{% else %}<h2>Шаг 1. Запросить код</h2><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="send_code"><label>Номер телефона<input name="phone" placeholder="+380XXXXXXXXX" required></label><button class="btn">Запросить код</button></form><hr style="border-color:var(--line);margin:22px 0"><h2>Шаг 2. Подтвердить</h2><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="verify"><label>Код Telegram<input name="code" inputmode="numeric"></label><label>Пароль 2FA (если включён)<input type="password" name="password"></label><button class="btn secondary">Подтвердить вход</button></form>{% endif %}</div><div class="notice">Сессия хранится зашифрованной в PostgreSQL. Не передавай код, 2FA-пароль или сессию. После отключения проверь Telegram → Настройки → Устройства.</div>
 {% elif page=='chats' %}<div class="head"><div><div class="eyebrow">DESTINATIONS</div><h1>Чаты и каналы</h1><p class="muted">Выбирай только места, где у тебя есть право писать.</p></div><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn secondary" name="action" value="sync">↻ Синхронизировать</button></form></div><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="panel"><div class="head"><h2>Список чатов ({{ chats|length }})</h2><div class="actions"><button type="button" class="btn secondary" onclick="toggleChecks('chat_ids',true)">Выбрать все</button><button type="button" class="btn secondary" onclick="toggleChecks('chat_ids',false)">Снять все</button><button class="btn">Сохранить выбор</button></div></div>{% for c in chats %}<label class="row chat"><input type="checkbox" name="chat_ids" value="{{ c.id }}" {% if c.selected %}checked{% endif %} {% if c.access!='can_post' %}disabled{% endif %}><span class="grow"><b>{{ c.title }}</b><small>{{ c.kind }} · {{ c.tg_id }}</small></span><span class="pill {{ 'sent' if c.access=='can_post' else 'failed' }}">{{ 'Можно публиковать' if c.access=='can_post' else 'Нет прав' }}</span></label>{% else %}<div class="empty">Нажми «Синхронизировать».</div>{% endfor %}</div></form>
 {% elif page=='send' %}<div class="head"><div><div class="eyebrow">QUICK PUBLISH</div><h1>Новая отправка</h1><p class="muted">Выбери сохранённые чаты, напиши текст и отправь один раз.</p></div></div><div class="panel"><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Текст сообщения<textarea name="body" required maxlength="4000" placeholder="Вставь текст публикации…"></textarea></label><div class="head"><h2>Куда отправить</h2><div class="actions"><button type="button" class="btn secondary" onclick="toggleChecks('send_chat_ids',true)">Выбрать все</button><button type="button" class="btn secondary" onclick="toggleChecks('send_chat_ids',false)">Снять все</button></div></div>{% for c in chats %}<label class="row chat"><input type="checkbox" name="send_chat_ids" value="{{ c.id }}" checked><span class="grow"><b>{{ c.title }}</b><small>{{ c.kind }}</small></span><span class="pill sent">Можно публиковать</span></label>{% else %}<div class="empty">Нет выбранных чатов. Сначала открой «Чаты» и сохрани выбор.</div>{% endfor %}<button class="btn" {% if not chats %}disabled{% endif %}>Отправить выбранным чатам</button></form></div><div class="notice">Отправляй только в чаты, где у тебя есть разрешение на публикацию и где такие сообщения ожидаемы. За один запуск можно выбрать до 10 чатов; отправка идёт последовательно.</div>
-{% elif page=='messages' %}<div class="head"><div><div class="eyebrow">CONTENT LIBRARY</div><h1>Сообщения</h1></div></div><div class="two"><div class="panel"><h2>Новое сообщение</h2><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Название<input name="title" required maxlength="160"></label><label>Текст<textarea name="body" required maxlength="4000"></textarea></label><label>Формат<select name="parse_mode"><option value="html">HTML</option><option value="md">Markdown</option><option value="">Обычный текст</option></select></label><button class="btn">Сохранить</button></form></div><div class="panel"><h2>Сохранённые сообщения</h2>{% for m in messages %}<div class="row"><div class="grow"><b>{{ m.title }}</b><p class="muted small">{{ m.body[:180] }}</p></div><form method="post" action="{{ url_for('delete_message',mid=m.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn danger">Удалить</button></form></div>{% else %}<div class="empty">Пока пусто.</div>{% endfor %}</div></div>
 {% elif page=='schedules' %}
 <div class="head">
   <div><div class="eyebrow">PUBLICATION CONTROL</div><h1>Автопубликации</h1><p class="muted">Отдельный интервал и время запуска для каждого выбранного чата.</p></div>
   <span class="pill sent">Europe / Kyiv</span>
 </div>
 <div class="panel">
-  <h2>Новая кампания</h2>
-  {% if not messages or not chats %}
-    <p class="muted">Сначала сохрани сообщение и выбери доступные чаты в разделе «Чаты».</p>
+  <h2>Создать автопубликацию</h2>
+  {% if not chats %}
+    <p class="muted">Подключи Telegram и выбери чаты с разрешением на публикацию в разделе «Чаты».</p>
   {% else %}
   <form method="post" class="stack" id="schedule-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label>Текст публикации
-      <select name="message_id" required>{% for m in messages %}<option value="{{ m.id }}">{{ m.title }}</option>{% endfor %}</select>
+    <label>Название <input name="message_title" maxlength="120" placeholder="Например: Объявление на сегодня" required></label>
+    <label>Текст публикации <textarea name="message_body" maxlength="4000" rows="5" placeholder="Введи текст, который будет опубликован..." required></textarea></label>
+    <label>Форматирование
+      <select name="parse_mode"><option value="html">HTML</option><option value="md">Markdown</option><option value="">Обычный текст</option></select>
     </label>
-    <div class="head" style="margin:8px 0 0"><div><h2 style="margin:0">Настройки по чатам</h2><p class="muted small">Отметь нужные чаты и задай каждому собственное время.</p></div><div class="actions"><button type="button" class="btn secondary" onclick="toggleChecks('chat_ids',true)">Выбрать все</button><button type="button" class="btn secondary" onclick="toggleChecks('chat_ids',false)">Снять все</button></div></div>
+    <div class="head" style="margin:8px 0 0"><div><h2 style="margin:0">Расписание для каждого чата</h2><p class="muted small">У каждого чата свой интервал и своё время старта.</p></div><div class="actions"><button type="button" class="btn secondary" onclick="toggleChecks('chat_ids',true)">Выбрать все</button><button type="button" class="btn secondary" onclick="toggleChecks('chat_ids',false)">Снять все</button></div></div>
     <div class="table-wrap"><table class="table schedule-table">
-      <thead><tr><th>Чат</th><th>Интервал</th><th>Первый запуск (Киев)</th></tr></thead>
+      <thead><tr><th>Выбрать чат</th><th>Интервал</th><th>Первый запуск (Киев)</th></tr></thead>
       <tbody>
       {% for c in chats %}
       <tr>
-        <td><label class="chat"><input type="checkbox" name="chat_ids" value="{{ c.id }}"><span><b>{{ c.title }}</b><small>{{ c.kind }} · разрешена публикация</small></span></label></td>
-        <td><select name="interval_{{ c.id }}"><option value="1800">Каждые 30 минут</option><option value="3600">Каждый час</option><option value="0">Один раз</option></select></td>
+        <td><label class="chat"><input type="checkbox" name="chat_ids" value="{{ c.id }}"><span><b>{{ c.title }}</b><small>{{ c.kind }} · доступ разрешён</small></span></label></td>
+        <td><select name="interval_{{ c.id }}">
+          <option value="900">Каждые 15 минут</option><option value="1800" selected>Каждые 30 минут</option><option value="2700">Каждые 45 минут</option><option value="3600">Каждый час</option><option value="5400">Каждые 1 ч 30 мин</option><option value="7200">Каждые 2 часа</option><option value="10800">Каждые 3 часа</option><option value="14400">Каждые 4 часа</option><option value="21600">Каждые 6 часов</option><option value="28800">Каждые 8 часов</option><option value="43200">Каждые 12 часов</option><option value="86400">Раз в сутки</option><option value="0">Один раз</option>
+        </select></td>
         <td><input type="datetime-local" name="start_{{ c.id }}" aria-label="Время первого запуска для {{ c.title }}"><small class="muted">Пусто — начать сразу</small></td>
       </tr>
       {% endfor %}
       </tbody>
     </table></div>
-    <button class="btn" {% if not chats %}disabled{% endif %}>Сохранить настройки и запустить →</button>
+    <div class="notice">Выбирай интервалы для групп и каналов, где публикации согласованы с администрацией и участниками. Не используй расписание для повторяющихся нежелательных объявлений.</div>
+    <button class="btn" {% if not chats %}disabled{% endif %}>Сохранить автопубликации →</button>
   </form>
   {% endif %}
 </div>
@@ -435,19 +439,7 @@ def send():
 @flask_app.route("/messages",methods=["GET","POST"])
 @login_required
 def messages():
-    if request.method=="POST":
-        title=request.form.get("title","").strip(); body=request.form.get("body","").strip()
-        if not title or not body or len(body)>4000: flash("Заполни название и текст (до 4000 символов).","error")
-        else: DB.session.add(Message(user_id=current_user.id,title=title[:160],body=body,parse_mode=request.form.get("parse_mode","html")));DB.session.commit();flash("Сообщение сохранено.")
-    return page("messages","Сообщения",messages=Message.query.filter_by(user_id=current_user.id).order_by(Message.created_at.desc()).all())
-
-@flask_app.post("/messages/<int:mid>/delete")
-@login_required
-def delete_message(mid):
-    m=Message.query.filter_by(id=mid,user_id=current_user.id).first_or_404()
-    if Schedule.query.filter_by(message_id=m.id).first(): flash("Сообщение используется расписанием.","error")
-    else: DB.session.delete(m);DB.session.commit();flash("Сообщение удалено.")
-    return redirect(url_for("messages"))
+    return redirect(url_for("schedules"))
 
 @flask_app.route("/schedules",methods=["GET","POST"])
 @login_required
@@ -457,32 +449,37 @@ def schedules():
     messages=Message.query.filter_by(user_id=current_user.id).order_by(Message.created_at.desc()).all()
     if request.method=="POST":
         try:
-            mid=int(request.form["message_id"])
+            title=request.form.get("message_title","").strip()
+            body=request.form.get("message_body","").strip()
             ids={int(x) for x in request.form.getlist("chat_ids") if x.isdigit()}
-            m=Message.query.filter_by(id=mid,user_id=current_user.id).first_or_404()
             allowed={c.id:c for c in chats}
+            if not title or not body or len(body)>4000:
+                raise ValueError("Добавь название и текст публикации (до 4000 символов).")
             if not ids or not ids.issubset(set(allowed)):
                 raise ValueError("Выбери хотя бы один доступный чат.")
             created=0
             now=datetime.now(timezone.utc)
             for cid in sorted(ids):
                 interval=int(request.form.get("interval_"+str(cid),"1800"))
-                if interval not in (0,1800,3600):
-                    raise ValueError("Для каждого чата выбери допустимый интервал.")
+                if interval not in (0,900,1800,2700,3600,5400,7200,10800,14400,21600,28800,43200,86400):
+                    raise ValueError("Выбери интервал из списка.")
                 raw_start=request.form.get("start_"+str(cid),"").strip()
                 start=local_utc(raw_start) if raw_start else now
+                m=Message(user_id=current_user.id,title=title[:160],body=body,parse_mode=request.form.get("parse_mode","html"))
+                DB.session.add(m)
+                DB.session.flush()
                 s=Schedule(user_id=current_user.id,message_id=m.id,interval_seconds=interval,start_at=start,end_at=None,next_run_at=start,status="active")
                 DB.session.add(s)
                 DB.session.flush()
                 DB.session.add(ScheduleChat(schedule_id=s.id,chat_id=cid))
                 created+=1
             DB.session.commit()
-            flash(f"Сохранено: отдельные настройки созданы для {created} чатов.")
+            flash(f"Автопубликация сохранена для {created} чатов. История отправок доступна отдельно.")
         except Exception as e:
             DB.session.rollback()
             flash("Не удалось сохранить настройки: "+str(e)[:180],"error")
     rows=Schedule.query.filter_by(user_id=current_user.id).order_by(Schedule.id.desc()).all()
-    return page("schedules","Автопубликации",schedules=rows,messages=messages,chats=chats)
+    return page("schedules","Автопубликации",schedules=rows,chats=chats)
 
 @flask_app.post("/schedules/<int:sid>/<action>")
 @login_required
