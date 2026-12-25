@@ -6,8 +6,9 @@ A single-owner web dashboard for scheduled Telegram posts sent from the owner's 
 - Private owner login; no public registration.
 - Telethon MTProto sign-in with phone code and optional Telegram 2FA.
 - Telegram StringSession encrypted before it is stored in PostgreSQL.
-- Chat synchronization and permission-based selection.
-- Message library and schedules at 5, 30, or 60 minutes.
+- Chat synchronization with a permission check and selectable destinations.
+- Immediate one-off publishing to up to 10 selected chats, with sequential delivery and a pause on Telegram FloodWait.
+- Message library plus one-time or recurring schedules (5, 30, or 60 minutes).
 - APScheduler + RQ + Render Key Value queue.
 - PostgreSQL idempotency keys and delivery logs.
 - FloodWait pauses every schedule for the connected account. No automatic retries after uncertain results.
