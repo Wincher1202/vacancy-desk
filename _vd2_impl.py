@@ -243,7 +243,6 @@ input,textarea,select{background:rgba(5,16,29,.72);color:#f1f8ff;border:1px soli
   {% else %}
   <form method="post" class="stack" id="schedule-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label>Название <input name="message_title" maxlength="120" placeholder="Например: Объявление на сегодня" required></label>
     <label>Текст публикации <textarea name="message_body" maxlength="4000" rows="5" placeholder="Введи текст, который будет опубликован..." required></textarea></label>
     <label>Форматирование
       <select name="parse_mode"><option value="html">HTML</option><option value="md">Markdown</option><option value="">Обычный текст</option></select>
