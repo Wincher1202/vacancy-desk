@@ -346,7 +346,7 @@ textarea{min-height:130px}
       <select name="parse_mode"><option value="html">HTML</option><option value="md">Markdown</option><option value="">Обычный текст</option></select>
     </label>
     <div class="head" style="margin:8px 0 0"><div><h2 style="margin:0">Расписание для каждого чата</h2><p class="muted small">У каждого чата свой интервал и своё время старта.</p></div><div class="actions"><button type="button" class="btn secondary" onclick="toggleChecks('chat_ids',true)">Выбрать все</button><button type="button" class="btn secondary" onclick="toggleChecks('chat_ids',false)">Снять все</button></div></div>
-    <div class="table-wrap"><table class="table schedule-table">
+    <div class="table-wrap"><table class="table schedule-table schedule-create">
       <thead><tr><th>Выбрать чат</th><th>Интервал</th><th>Первый запуск (Киев)</th></tr></thead>
       <tbody>
       {% for c in chats %}
