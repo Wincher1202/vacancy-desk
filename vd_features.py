@@ -8,24 +8,21 @@ from telethon.tl.types import Channel, Chat as TgChat
 log = logging.getLogger(__name__)
 
 async def _can_publish(client, entity, me):
-    """Return True only when the connected account has explicit publishing rights."""
+    """Check effective send rights: group members may post without being admins."""
     if bool(getattr(entity, "creator", False)):
         return True
-    if isinstance(entity, Channel):
+    if isinstance(entity, Channel) and bool(getattr(entity, "broadcast", False)):
         rights = getattr(entity, "admin_rights", None)
-        if bool(getattr(entity, "broadcast", False)):
-            return bool(rights and getattr(rights, "post_messages", False))
-        return bool(rights)
-    if isinstance(entity, TgChat):
-        try:
-            permissions = await client.get_permissions(entity, me)
-            return bool(
-                getattr(permissions, "is_admin", False)
-                or getattr(permissions, "is_creator", False)
-            )
-        except Exception:
-            return False
-    return False
+        return bool(rights and getattr(rights, "post_messages", False))
+    try:
+        permissions = await client.get_permissions(entity, me)
+        if bool(getattr(permissions, "is_creator", False) or getattr(permissions, "is_admin", False)):
+            return True
+        # In groups/supergroups, ordinary members can usually post.
+        # Telethon's effective permissions explicitly expose send_messages.
+        return getattr(permissions, "send_messages", None) is True
+    except Exception:
+        return False
 
 async def _strict_sync(connection):
     client = impl.tg_client(impl.dec_session(connection.session_encrypted))
