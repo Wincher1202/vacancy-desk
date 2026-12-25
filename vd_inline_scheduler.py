@@ -115,43 +115,31 @@ def process_due_deliveries():
         # Deliver only due rows belonging to active schedules (or completed
         # one-time schedules). dispatch_one retains Telegram permission and
         # FloodWait safeguards and records each result in History.
-        # Never overlap Telegram sends. The next queued message may start only
-        # after the configured interval has elapsed since the previous attempt.
-        in_progress = Delivery.query.filter_by(status="in_progress").first()
-        queued = []
-        if not in_progress:
-            candidate = (
-                Delivery.query.join(Schedule, Delivery.schedule_id == Schedule.id)
-                .filter(Delivery.status == "queued")
-                .filter(Delivery.scheduled_for <= now)
-                .filter(
-                    (Schedule.status == "active")
-                    | ((Schedule.status == "completed") & (Schedule.interval_seconds == 0))
-                )
-                .order_by(Delivery.scheduled_for.asc(), Delivery.id.asc())
-                .first()
+        # Deliver one due message per chat in this scheduler pass.
+        # Different chats may receive their scheduled messages in the same pass;
+        # a single chat must never receive two queued messages back-to-back.
+        in_progress_chat_ids = {
+            row[0] for row in DB.session.query(Delivery.chat_id)
+            .filter(Delivery.status == "in_progress").all()
+        }
+        candidates = (
+            Delivery.query.join(Schedule, Delivery.schedule_id == Schedule.id)
+            .filter(Delivery.status == "queued")
+            .filter(Delivery.scheduled_for <= now)
+            .filter(
+                (Schedule.status == "active")
+                | ((Schedule.status == "completed") & (Schedule.interval_seconds == 0))
             )
-
-            if candidate:
-                candidate_schedule = DB.session.get(Schedule, candidate.schedule_id)
-                interval = max(0, int(candidate_schedule.interval_seconds or 0)) if candidate_schedule else 0
-                last_attempt = (
-                    Delivery.query.filter(Delivery.started_at.isnot(None))
-                    .order_by(Delivery.started_at.desc(), Delivery.id.desc())
-                    .first()
-                )
-                next_allowed_at = (
-                    last_attempt.started_at + timedelta(seconds=interval)
-                    if last_attempt and interval > 0
-                    else now
-                )
-                if next_allowed_at <= now:
-                    queued = [candidate]
-                else:
-                    log.info(
-                        "Global dispatch interval active; next delivery allowed at %s UTC",
-                        next_allowed_at.isoformat(),
-                    )
+            .order_by(Delivery.scheduled_for.asc(), Delivery.id.asc())
+            .all()
+        )
+        queued = []
+        selected_chat_ids = set(in_progress_chat_ids)
+        for row in candidates:
+            if row.chat_id in selected_chat_ids:
+                continue
+            queued.append(row)
+            selected_chat_ids.add(row.chat_id)
 
         ids = [row.id for row in queued]
 
@@ -178,7 +166,7 @@ def start_scheduler():
             misfire_grace_time=60,
         )
         _scheduler.start()
-        log.info("Inline schedule processor started (15-second polling, one delivery per tick, no Redis).")
+        log.info("Inline schedule processor started (15-second polling, one due delivery per chat per tick, no Redis).")
 
 
 start_scheduler()
