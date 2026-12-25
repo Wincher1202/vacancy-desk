@@ -295,7 +295,7 @@ input,textarea,select{background:rgba(5,16,29,.72);color:#f1f8ff;border:1px soli
   </table></div>
 </div>
 <div class="notice">Публикации выполняются только в чатах, где у аккаунта есть подтверждённое право отправки и где такие объявления ожидаемы. Интервалы сохраняются отдельно. При ограничениях Telegram очередь приостанавливается; неизвестный результат автоматически не дублируется.</div>
-{% elif page=='history' %}<div class="head"><div><div class="eyebrow">DELIVERY LOG</div><h1>История публикаций</h1></div><form method="get"><select name="status" onchange="this.form.submit()"><option value="">Все статусы</option>{% for x in ['queued','in_progress','sent','failed','paused','unknown'] %}<option {% if status==x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></form></div><div class="panel"><table class="table"><tr><th>Чат</th><th>Сообщение</th><th>Время</th><th>Статус</th><th>Ошибка</th></tr>{% for l in logs %}<tr><td>{{ l.chat.title if l.chat else '—' }}</td><td>{{ l.message.title if l.message else '—' }}</td><td>{{ l.created_at|kyivtime }}</td><td><span class="pill {{ l.status }}">{{ l.status }}</span></td><td>{{ l.error or '—' }}</td></tr>{% else %}<tr><td colspan="5" class="empty">История пуста.</td></tr>{% endfor %}</table></div>
+{% elif page=='history' %}<div class="head"><div><div class="eyebrow">DELIVERY LOG</div><h1>История публикаций</h1></div><form method="get"><select name="status" onchange="this.form.submit()"><option value="">Все статусы</option>{% for x in ['queued','in_progress','sent','failed','paused','unknown'] %}<option {% if status==x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></form></div><div class="panel"><table class="table"><tr><th>Чат</th><th>Сообщение</th><th>Время</th><th>Статус</th><th>Ошибка</th></tr>{% for l in logs %}<tr><td>{{ l.chat.title if l.chat else '—' }}</td><td>{{ (l.message.body[:90] ~ ('…' if l.message.body|length > 90 else '')) if l.message else '—' }}</td><td>{{ l.created_at|kyivtime }}</td><td><span class="pill {{ l.status }}">{{ l.status }}</span></td><td>{{ l.error or '—' }}</td></tr>{% else %}<tr><td colspan="5" class="empty">История пуста.</td></tr>{% endfor %}</table></div>
 {% elif page=='settings' %}<div class="head"><div><div class="eyebrow">SECURITY</div><h1>Настройки</h1></div></div><div class="panel" style="max-width:650px"><h2>Сменить пароль</h2><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Текущий пароль<input type="password" name="old_password" required></label><label>Новый пароль (минимум 12 символов)<input type="password" name="new_password" minlength="12" required></label><button class="btn">Обновить пароль</button></form></div>{% endif %}
 {% if page!='login' %}</div></main></div>{% endif %}<script>
 function toggleChecks(name,value){Array.from(document.getElementsByName(name)).forEach(el=>{if(!el.disabled)el.checked=value;});}
@@ -453,12 +453,11 @@ def schedules():
     messages=Message.query.filter_by(user_id=current_user.id).order_by(Message.created_at.desc()).all()
     if request.method=="POST":
         try:
-            title=request.form.get("message_title","").strip()
             body=request.form.get("message_body","").strip()
             ids={int(x) for x in request.form.getlist("chat_ids") if x.isdigit()}
             allowed={c.id:c for c in chats}
-            if not title or not body or len(body)>4000:
-                raise ValueError("Добавь название и текст публикации (до 4000 символов).")
+            if not body or len(body)>4000:
+                raise ValueError("Добавь текст публикации (до 4000 символов).")
             if not ids or not ids.issubset(set(allowed)):
                 raise ValueError("Выбери хотя бы один доступный чат.")
             created=0
@@ -470,7 +469,7 @@ def schedules():
                 interval=interval_minutes*60
                 raw_start=request.form.get("start_"+str(cid),"").strip()
                 start=local_utc(raw_start) if raw_start else now
-                m=Message(user_id=current_user.id,title=title[:160],body=body,parse_mode=request.form.get("parse_mode","html"))
+                m=Message(user_id=current_user.id,title="Автопубликация",body=body,parse_mode=request.form.get("parse_mode","html"))
                 DB.session.add(m)
                 DB.session.flush()
                 s=Schedule(user_id=current_user.id,message_id=m.id,interval_seconds=interval,start_at=start,end_at=None,next_run_at=start,status="active")
