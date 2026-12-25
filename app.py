@@ -44,3 +44,6 @@ with tarfile.open(_bundle, "r:gz") as _tar:
     _tar.extractall(path=os.path.dirname(__file__))
 
 from _vd2_impl import *
+
+# Register the chat-import page, Telegram folder sync and login recovery.
+import vd_features  # noqa: F401
