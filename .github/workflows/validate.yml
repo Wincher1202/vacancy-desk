@@ -51,7 +51,12 @@ jobs:
           with client.session_transaction() as session:
               session["_user_id"] = user_id
               session["_fresh"] = True
-          assert client.get("/send").status_code == 200
-          assert client.get("/schedules").status_code == 200
+          send_page = client.get("/send")
+          print("Send page status:", send_page.status_code)
+          print(send_page.get_data(as_text=True)[-2500:])
+          assert send_page.status_code == 200
+          schedules_page = client.get("/schedules")
+          print("Schedules page status:", schedules_page.status_code)
+          assert schedules_page.status_code == 200
           print("Routes and authenticated pages OK")
           PY
