@@ -255,9 +255,13 @@ input,textarea,select{background:rgba(5,16,29,.72);color:#f1f8ff;border:1px soli
       {% for c in chats %}
       <tr>
         <td><label class="chat"><input type="checkbox" name="chat_ids" value="{{ c.id }}"><span><b>{{ c.title }}</b><small>{{ c.kind }} · доступ разрешён</small></span></label></td>
-        <td><select name="interval_{{ c.id }}">
-          <option value="900">Каждые 15 минут</option><option value="1800" selected>Каждые 30 минут</option><option value="2700">Каждые 45 минут</option><option value="3600">Каждый час</option><option value="5400">Каждые 1 ч 30 мин</option><option value="7200">Каждые 2 часа</option><option value="10800">Каждые 3 часа</option><option value="14400">Каждые 4 часа</option><option value="21600">Каждые 6 часов</option><option value="28800">Каждые 8 часов</option><option value="43200">Каждые 12 часов</option><option value="86400">Раз в сутки</option><option value="0">Один раз</option>
-        </select></td>
+        <td>
+          <input type="number" name="interval_{{ c.id }}" min="0" max="10080" step="1" value="30" list="interval-hints-{{ c.id }}" inputmode="numeric" aria-label="Интервал публикации в минутах для {{ c.title }}" required>
+          <datalist id="interval-hints-{{ c.id }}">
+            <option value="0" label="Один раз"></option><option value="1" label="1 минута"></option><option value="5" label="5 минут"></option><option value="10" label="10 минут"></option><option value="20" label="20 минут"></option><option value="30" label="30 минут"></option><option value="40" label="40 минут"></option><option value="50" label="50 минут"></option><option value="60" label="1 час"></option><option value="90" label="1 ч 30 мин"></option><option value="120" label="2 часа"></option><option value="180" label="3 часа"></option><option value="240" label="4 часа"></option><option value="360" label="6 часов"></option><option value="720" label="12 часов"></option><option value="1440" label="1 сутки"></option>
+          </datalist>
+          <small class="muted">Минуты · подсказки: 1, 5, 10, 20, 30, 40, 50, 60. 0 — один раз.</small>
+        </td>
         <td><input type="datetime-local" name="start_{{ c.id }}" aria-label="Время первого запуска для {{ c.title }}"><small class="muted">Пусто — начать сразу</small></td>
       </tr>
       {% endfor %}
@@ -460,9 +464,10 @@ def schedules():
             created=0
             now=datetime.now(timezone.utc)
             for cid in sorted(ids):
-                interval=int(request.form.get("interval_"+str(cid),"1800"))
-                if interval not in (0,900,1800,2700,3600,5400,7200,10800,14400,21600,28800,43200,86400):
-                    raise ValueError("Выбери интервал из списка.")
+                interval_minutes=int(request.form.get("interval_"+str(cid),"30"))
+                if interval_minutes < 0 or interval_minutes > 10080:
+                    raise ValueError("Интервал должен быть от 0 до 10080 минут.")
+                interval=interval_minutes*60
                 raw_start=request.form.get("start_"+str(cid),"").strip()
                 start=local_utc(raw_start) if raw_start else now
                 m=Message(user_id=current_user.id,title=title[:160],body=body,parse_mode=request.form.get("parse_mode","html"))
