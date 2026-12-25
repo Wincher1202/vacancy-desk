@@ -1,28 +1,89 @@
 services:
   - type: web
-    name: vacancy-desk
+    name: vacancy-desk-7tpz
     runtime: python
     plan: free
+    region: oregon
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
-    healthCheckPath: /health
+    startCommand: gunicorn app:flask_app --workers 1 --threads 4 --timeout 120
+    healthCheckPath: /healthz
+    autoDeploy: true
     envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: SECRET_KEY
+        generateValue: true
+      - key: SESSION_ENCRYPT_KEY
+        generateValue: true
       - key: DATABASE_URL
         fromDatabase:
-          name: vacancy-desk-db
+          name: vacancy-desk-db-7tpz
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: vacancy-desk-queue
           property: connectionString
       - key: ADMIN_EMAIL
         sync: false
-      - key: TELEGRAM_BOT_TOKEN
+      - key: ADMIN_PASSWORD
         sync: false
-      - key: TELEGRAM_OIDC_CLIENT_ID
+      - key: TELEGRAM_API_ID
         sync: false
-      - key: TELEGRAM_OIDC_CLIENT_SECRET
+      - key: TELEGRAM_API_HASH
         sync: false
-      - key: PUBLIC_BASE_URL
-        sync: false
-      - key: RENDER
+      - key: COOKIE_SECURE
         value: "true"
-databases:
-  - name: vacancy-desk-db
+
+  - type: worker
+    name: vacancy-desk-worker
+    runtime: python
+    plan: starter
+    region: oregon
+    buildCommand: pip install -r requirements.txt
+    startCommand: python worker.py
+    autoDeploy: true
+    envVars:
+      - key: SECRET_KEY
+        fromService:
+          type: web
+          name: vacancy-desk-7tpz
+          envVarKey: SECRET_KEY
+      - key: SESSION_ENCRYPT_KEY
+        fromService:
+          type: web
+          name: vacancy-desk-7tpz
+          envVarKey: SESSION_ENCRYPT_KEY
+      - key: DATABASE_URL
+        fromDatabase:
+          name: vacancy-desk-db-7tpz
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: vacancy-desk-queue
+          property: connectionString
+      - key: TELEGRAM_API_ID
+        fromService:
+          type: web
+          name: vacancy-desk-7tpz
+          envVarKey: TELEGRAM_API_ID
+      - key: TELEGRAM_API_HASH
+        fromService:
+          type: web
+          name: vacancy-desk-7tpz
+          envVarKey: TELEGRAM_API_HASH
+
+  - type: keyvalue
+    name: vacancy-desk-queue
     plan: free
+    region: oregon
+    maxmemoryPolicy: noeviction
+
+databases:
+  - name: vacancy-desk-db-7tpz
+    databaseName: vacancy_desk_db_7tpz
+    user: vacancy_desk_db_7tpz_user
+    plan: free
+    region: oregon
+    postgresMajorVersion: 18

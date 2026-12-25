@@ -1,37 +1,42 @@
-# VACANCY DESK — Full MVP
+# VACANCY DESK 2.0
 
-Multi-user web workspace with:
-- Free email/password registration and login
-- 30-day HTTP-only login cookie
-- PostgreSQL persistence (SQLite local fallback)
-- Per-user Telegram group management, Chat ID and permission verification
-- Official Telegram OpenID Connect identity linking (no Telegram passwords or login codes stored)
-- Bot API scheduled vacancy publishing with per-chat queue and delivery history
-- Vacancy draft storage
-- Private client-to-support inbox
-- Admin panel and support replies
-- Responsive dark UI
+A single-owner web dashboard for scheduled Telegram posts sent from the owner's personal Telegram account to channels and groups where that account has publishing permission.
 
-## Render deployment
-1. Create a GitHub repository named vacancy-desk.
-2. Upload the contents of this folder to the repository root.
-3. In Render select New + → Blueprint, connect the repository and apply render.yaml.
-4. Set ADMIN_EMAIL to the email you will use for the first admin account.
-5. Set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_OIDC_CLIENT_ID`, `TELEGRAM_OIDC_CLIENT_SECRET`, and `PUBLIC_BASE_URL` in Render. Keep all secrets in Render environment variables; never commit them.
-6. In @BotFather, configure Telegram Login for the same bot and add `https://YOUR-RENDER-DOMAIN/telegram/callback` as an allowed redirect URL. Set `PUBLIC_BASE_URL` to the exact HTTPS origin of the deployed app.
-7. Add the bot to each target group/channel with administrator rights that allow publishing. In VACANCY DESK, confirm the group administrator's permission and run the bot-permission check before scheduling.
-8. Wait for deployment; open the Render URL and register with the `ADMIN_EMAIL` address. It will receive admin privileges.
-9. Register a separate test customer to verify that customer data is isolated.
+## Included
+- Private owner login; no public registration.
+- Telethon MTProto sign-in with phone code and optional Telegram 2FA.
+- Telegram StringSession encrypted before it is stored in PostgreSQL.
+- Chat synchronization and permission-based selection.
+- Message library and schedules at 5, 30, or 60 minutes.
+- APScheduler + RQ + Render Key Value queue.
+- PostgreSQL idempotency keys and delivery logs.
+- FloodWait pauses every schedule for the connected account. No automatic retries after uncertain results.
+- Europe/Kyiv input with UTC timestamps stored in PostgreSQL.
 
-## Security and launch limitations
-This is a functional MVP, not yet production-hardened. Before inviting the public, add email verification, password-reset email flow, rate limiting/CAPTCHA, audit logging, database backups, privacy policy/terms, and security review. Admin assignment is based on the ADMIN_EMAIL environment variable at registration; set it before creating the admin account.
-Telegram identity linking uses Telegram's official OpenID Connect flow and only confirms the account identity. Message publishing is performed by the configured bot through the Telegram Bot API, never through a personal-user session. The bot must be explicitly added to each target chat and pass the permission check. Group lists are user-provided; publish only where administrators have explicitly allowed vacancy posts. The app does not scrape groups or send unsolicited messages.
+## Render setup
+`render.yaml` defines the web app, one background worker, PostgreSQL, and Redis-compatible Key Value. The worker uses a paid Starter plan; review the Blueprint plan before applying. The existing free PostgreSQL database has a scheduled expiry and is suitable only as a temporary deployment database. Arrange a persistent paid database before production use.
 
-## Local test
+Required manual values: `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`. The two Telegram API values are configured by the owner in Render Environment. Never paste Telegram codes, 2FA passwords, or session strings into chat or source control.
+
+## Local run
 ```bash
 python -m venv .venv
-# Windows: .venv\Scripts\activate
+source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn app:app --reload
+export SECRET_KEY='local-long-secret'
+export SESSION_ENCRYPT_KEY='local-encryption-secret'
+export ADMIN_EMAIL='owner@example.com'
+export ADMIN_PASSWORD='change-this-password'
+export DATABASE_URL='sqlite:///vacancy_desk_v2.db'
+export REDIS_URL='redis://localhost:6379/0'
+python app.py
 ```
-Open http://127.0.0.1:8000
+Run Redis and `python worker.py` in a second terminal for scheduled publishing.
+
+## Safety / reliability
+- Only chats with a detected `can_post` permission are selectable.
+- FloodWait pauses schedules; no attempt is made to bypass Telegram restrictions.
+- A delivery with an uncertain network outcome is marked `unknown` and never automatically retried.
+- A worker restart cannot re-send an already-started delivery.
+- Use only chats where you have permission and follow Telegram's terms.
+- Disconnect attempts to revoke the app's Telegram session and removes the encrypted local copy. Verify under Telegram > Settings > Devices.
