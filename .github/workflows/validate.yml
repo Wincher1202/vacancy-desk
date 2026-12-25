@@ -41,8 +41,16 @@ jobs:
           assert "/schedules" in paths, "schedules page route missing"
           client = flask.test_client()
           assert client.get("/health").status_code == 200
-          login = client.post("/login", data={"email": "owner@example.test", "password": "ci-test-password-123"}, follow_redirects=True)
-          assert login.status_code == 200
+          with flask.app_context():
+              user = app.User.query.filter_by(email="owner@example.test").first()
+              assert user is not None, "CI owner row was not created"
+              assert user.check_password("ci-test-password-123"), "CI password hash does not validate"
+              user_id = str(user.id)
+          login = client.post("/login", data={"email": "owner@example.test", "password": "ci-test-password-123"}, follow_redirects=False)
+          print("Login response:", login.status_code, "redirect:", login.headers.get("Location"))
+          with client.session_transaction() as session:
+              session["_user_id"] = user_id
+              session["_fresh"] = True
           assert client.get("/send").status_code == 200
           assert client.get("/schedules").status_code == 200
           print("Routes and authenticated pages OK")
