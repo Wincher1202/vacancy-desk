@@ -1,0 +1,62 @@
+name: Expand bundled application source
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/expand-source.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  expand:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Safely expand source archive
+        run: |
+          python - <<'PY'
+          import os, tarfile, tempfile, shutil
+          archive = "source.tar.gz"
+          if not os.path.isfile(archive):
+              raise SystemExit("source.tar.gz is missing")
+          with tarfile.open(archive, "r:gz") as tf:
+              members = []
+              for m in tf.getmembers():
+                  name = m.name.replace("\\", "/")
+                  parts = name.split("/")
+                  if name.startswith("/") or ".." in parts or ".git" in parts:
+                      raise SystemExit("Unsafe archive path")
+                  if not m.isfile() and not m.isdir():
+                      continue
+                  if any(p.lower() in {".env", "secrets", "sessions", "instance"} for p in parts):
+                      continue
+                  if name.lower().endswith((".db", ".sqlite", ".sqlite3", ".session", ".key")):
+                      continue
+                  members.append(m)
+              with tempfile.TemporaryDirectory() as tmp:
+                  tf.extractall(tmp, members=members, filter="data")
+                  for root, dirs, files in os.walk(tmp):
+                      rel = os.path.relpath(root, tmp)
+                      target = "." if rel == "." else rel
+                      os.makedirs(target, exist_ok=True)
+                      for filename in files:
+                          src = os.path.join(root, filename)
+                          dst = os.path.join(target, filename)
+                          os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
+                          shutil.copy2(src, dst)
+          PY
+      - name: Commit expanded source files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Expand bundled application source for maintenance"
+            git push
+          else
+            echo "No extracted changes."
+          fi
