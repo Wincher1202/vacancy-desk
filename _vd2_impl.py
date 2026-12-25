@@ -225,6 +225,104 @@ input,textarea,select{background:rgba(5,16,29,.72);color:#f1f8ff;border:1px soli
 @media(max-width:1050px){.grid{grid-template-columns:repeat(2,1fr)}.content{padding:28px 24px}}
 @media(max-width:850px){.side{width:70px;padding:17px 7px}.brand{font-size:0;margin:0 0 30px}.brand:after{content:'V';font-size:20px}.nav a{font-size:0;text-align:center;justify-content:center;padding:13px}.nav a:before{width:8px;height:8px}.main{margin-left:70px;width:calc(100% - 70px)}header{padding:0 17px}.content{padding:22px 15px}.two{grid-template-columns:1fr}}
 @media(max-width:700px){.layout{display:block}.side{position:sticky;inset:0 auto auto;width:100%;height:auto;padding:9px 10px;display:flex;align-items:center;gap:10px;z-index:40;border-right:0;border-bottom:1px solid var(--line)}.brand{font-size:11px;margin:0;white-space:nowrap}.brand:after{display:none}.nav{display:flex;gap:3px;overflow-x:auto;flex:1;scrollbar-width:none}.nav::-webkit-scrollbar{display:none}.nav a{font-size:11px;white-space:nowrap;padding:9px 10px;gap:0}.nav a:before{display:none}.side form{position:static!important;margin:0}.side form button{padding:8px 10px;min-width:0;font-size:11px}.main{margin:0;width:100%}.content{padding:19px 12px 45px}.head{align-items:flex-start;flex-direction:column}.head .actions{flex-wrap:wrap}header{height:61px;padding:0 13px}.panel,.stat{padding:17px;border-radius:15px}.grid{gap:10px}.stat strong{font-size:25px}.table{display:block;overflow-x:auto;white-space:nowrap}}
+
+/* VACANCY DESK UI refresh */
+:root{--accent:#78d8f5;--accent-2:#8b9cf4;--panel-border:rgba(158,195,229,.13)}
+::selection{background:rgba(120,216,245,.28);color:#fff}
+:focus-visible{outline:2px solid var(--ice);outline-offset:3px}
+.nav a{min-height:44px}
+.panel{border-color:var(--panel-border);box-shadow:0 14px 42px rgba(0,0,0,.19)}
+.stat{min-height:124px}
+.stat strong{font-variant-numeric:tabular-nums}
+.btn{min-height:42px}
+input,textarea,select{min-height:44px}
+textarea{min-height:130px}
+.table-wrap{scrollbar-width:thin;scrollbar-color:rgba(139,228,255,.35) transparent}
+@media(max-width:700px){
+  body{background-attachment:scroll;padding-bottom:76px}
+  #snowfall{display:none}
+  .side{height:58px;min-height:58px;padding:0 13px;display:flex;justify-content:space-between;gap:10px;background:rgba(7,17,31,.96)}
+  .brand{font-size:12px;letter-spacing:1.7px}
+  .side .nav{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;height:66px;padding:7px 8px max(7px,env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:flex-start;gap:5px;overflow-x:auto;overflow-y:hidden;background:rgba(7,17,31,.97);border-top:1px solid var(--line);backdrop-filter:blur(22px);box-shadow:0 -10px 35px rgba(0,0,0,.28);z-index:80;scrollbar-width:none}
+  .side .nav::-webkit-scrollbar{display:none}
+  .side .nav a{flex:0 0 auto;min-width:66px;min-height:48px;padding:7px 9px;display:flex;flex-direction:column;justify-content:center;gap:5px;font-size:10px;line-height:1.1;border-radius:11px}
+  .side .nav a:before{display:block;width:5px;height:5px;box-shadow:none}
+  .side form{position:static!important;margin:0 0 0 auto;flex:0 0 auto}
+  .side form button{min-height:34px;padding:7px 10px;font-size:10px}
+  .main{margin:0;width:100%}
+  header{height:55px;padding:0 14px;gap:8px}
+  header .eyebrow{font-size:8px;letter-spacing:1.3px}
+  header b{font-size:12px}
+  header>span{max-width:44%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px}
+  .content{padding:16px 12px 28px}
+  .head{gap:12px;margin-bottom:17px}
+  h1{font-size:25px;line-height:1.15;margin:6px 0 8px}
+  h2{font-size:16px;margin-bottom:13px}
+  .head p{font-size:12px;margin:0}
+  .head>.btn,.head>.actions,.head>form{width:100%}
+  .head>.btn{justify-content:center}
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .stat{min-height:104px;padding:13px;border-radius:14px;margin-bottom:0}
+  .stat strong{font-size:23px;margin:10px 0 5px}
+  .stat .small{font-size:10px}
+  .panel{padding:15px;margin-bottom:12px;border-radius:15px}
+  .two{grid-template-columns:1fr}
+  .actions{gap:7px}
+  .actions .btn{flex:1 1 auto}
+  .btn{min-height:43px;padding:10px 12px;font-size:12px}
+  .stack{gap:12px}
+  .stack label{font-size:12px}
+  input,textarea,select{font-size:16px;min-height:46px;padding:12px}
+  textarea{min-height:125px}
+  .row{gap:9px;padding:12px 0}
+  .row .pill{font-size:9px;padding:5px 7px}
+  .notice{font-size:11px;line-height:1.55;padding:12px}
+  .flash{font-size:12px;padding:11px 13px}
+  .table-wrap{overflow:visible;border:0}
+  .schedule-create{display:block;min-width:0}
+  .schedule-create thead{display:none}
+  .schedule-create tbody,.schedule-create tr{display:block;width:100%}
+  .schedule-create tr{padding:12px;margin:0 0 10px;border:1px solid var(--line);border-radius:13px;background:rgba(5,16,29,.45)}
+  .schedule-create td{display:block;padding:7px 2px;border:0;white-space:normal}
+  .schedule-create td:before{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.7px;margin-bottom:7px}
+  .schedule-create td:nth-child(1):before{content:"ЧАТ"}
+  .schedule-create td:nth-child(2):before{content:"ИНТЕРВАЛ · МИНУТЫ"}
+  .schedule-create td:nth-child(3):before{content:"ПЕРВЫЙ ЗАПУСК · КИЕВ"}
+  .schedule-create td input[type=number],.schedule-create td input[type=datetime-local]{width:100%;min-width:0;max-width:none}
+  .schedule-create .chat{align-items:center}
+  .schedule-list{display:block;min-width:0}
+  .schedule-list thead{display:none}
+  .schedule-list tbody,.schedule-list tr{display:block;width:100%}
+  .schedule-list tr{padding:12px;margin:0 0 10px;border:1px solid var(--line);border-radius:14px;background:rgba(5,16,29,.48)}
+  .schedule-list td{display:block;padding:8px 2px;border:0;white-space:normal;overflow-wrap:anywhere}
+  .schedule-list td:before{display:block;color:var(--muted);font-size:9px;text-transform:uppercase;letter-spacing:.8px;margin-bottom:5px}
+  .schedule-list td:nth-child(1):before{content:"ЧАТ"}
+  .schedule-list td:nth-child(2):before{content:"ТЕКСТ ПУБЛИКАЦИИ"}
+  .schedule-list td:nth-child(3):before{content:"ИНТЕРВАЛ"}
+  .schedule-list td:nth-child(4):before{content:"СЛЕДУЮЩИЙ ЗАПУСК"}
+  .schedule-list td:nth-child(5):before{content:"СТАТУС"}
+  .schedule-list td:nth-child(6):before{content:"УПРАВЛЕНИЕ"}
+  .schedule-list .actions{display:grid;grid-template-columns:1fr 1fr}
+  .schedule-list .actions form{min-width:0}
+  .schedule-list .actions .btn{width:100%}
+  .message-details summary{width:100%;max-width:100%}
+  .message-preview{max-width:100%;max-height:180px}
+  .table:not(.schedule-table){font-size:11px}
+  .table:not(.schedule-table) td,.table:not(.schedule-table) th{padding:10px}
+}
+@media(max-width:380px){
+  .content{padding-left:9px;padding-right:9px}
+  .side{padding-left:9px;padding-right:9px}
+  .side .nav{gap:2px;padding-left:5px;padding-right:5px}
+  .side .nav a{min-width:59px;padding-left:6px;padding-right:6px;font-size:9px}
+  .grid{gap:7px}
+  .stat{padding:11px}
+  .stat strong{font-size:21px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+
 </style></head><body><canvas id="snowfall" aria-hidden="true"></canvas>{% if page=='login' %}<div class="auth"><div class="panel"><div class="brand">VACANCY <b>DESK</b></div><div class="eyebrow">PRIVATE WORKSPACE</div><h1>Вход в приложение</h1><p class="muted">Доступ только для владельца.</p><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Email<input type="email" name="email" required></label><label>Пароль<input type="password" name="password" required></label><button class="btn">Войти →</button></form></div></div>{% else %}<div class="layout"><aside class="side"><div class="brand">VACANCY <b>DESK</b></div><nav class="nav">{% for key,label in [('dashboard','Обзор'),('telegram','Telegram'),('chats','Чаты'),('send','Отправка'),('schedules','Автопубликации'),('history','История'),('settings','Настройки')] %}<a class="{{ 'on' if page==key else '' }}" href="{{ url_for(key) }}">{{ label }}</a>{% endfor %}</nav><form method="post" action="{{ url_for('logout') }}" style="position:absolute;bottom:25px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn secondary">Выйти</button></form></aside><main class="main"><header><div><div class="eyebrow">PERSONAL TELEGRAM PUBLISHER</div><b>{{ title }}</b></div><span class="muted small">{{ current_user.email }}</span></header><div class="content">{% endif %}
 {% with fs=get_flashed_messages(with_categories=true) %}{% for cat,msg in fs %}<div class="flash {{ 'error' if cat=='error' else '' }}">{{ msg }}</div>{% endfor %}{% endwith %}
 {% if page=='dashboard' %}<div class="head"><div><div class="eyebrow">OVERVIEW / TODAY</div><h1>Панель публикаций</h1><p class="muted">Управление твоими Telegram-каналами и группами.</p></div><a class="btn" href="{{ url_for('schedules') }}">＋ Новое расписание</a></div><div class="grid"><div class="stat">Доступные чаты<strong>{{ chat_count }}</strong><span class="muted small">с правом публикации</span></div><div class="stat">Активные расписания<strong>{{ active_count }}</strong></div><div class="stat">Telegram<strong>{{ 'ONLINE' if connected else 'OFFLINE' }}</strong></div><div class="stat">Последние записи<strong>{{ log_count }}</strong></div></div><div class="panel"><h2>Быстрый старт</h2><p class="muted">1. Подключи Telegram → 2. Синхронизируй чаты → 3. Создай автопубликацию → 4. Выбери чаты и время.</p></div>
@@ -273,7 +371,7 @@ input,textarea,select{background:rgba(5,16,29,.72);color:#f1f8ff;border:1px soli
 </div>
 <div class="panel">
   <div class="head"><div><h2>Таблица кампаний</h2><p class="muted small">Одна группа — одна настройка. При создании новой старое расписание этой группы удаляется, история остаётся.</p></div><span class="pill">{{ schedules|length }} настроек</span></div>
-  <div class="table-wrap"><table class="table schedule-table">
+  <div class="table-wrap"><table class="table schedule-table schedule-list">
     <thead><tr><th>Чат</th><th>Публикация</th><th>Интервал</th><th>Следующий запуск</th><th>Статус</th><th>Действие</th></tr></thead>
     <tbody>
     {% for s in schedules %}
