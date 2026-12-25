@@ -81,12 +81,15 @@ class Schedule(DB.Model):
     status = DB.Column(DB.String(24), default="active")
     paused_reason = DB.Column(DB.String(255))
     message = DB.relationship("Message")
+    chat_links = DB.relationship("ScheduleChat", back_populates="schedule", cascade="all, delete-orphan")
 
 class ScheduleChat(DB.Model):
     __tablename__ = "vd2_schedule_chats"
     id = DB.Column(DB.Integer, primary_key=True)
     schedule_id = DB.Column(DB.Integer, DB.ForeignKey("vd2_schedules.id"), nullable=False)
     chat_id = DB.Column(DB.Integer, DB.ForeignKey("vd2_chats.id"), nullable=False)
+    schedule = DB.relationship("Schedule", back_populates="chat_links")
+    chat = DB.relationship("Chat")
     __table_args__ = (DB.UniqueConstraint("schedule_id", "chat_id", name="uq_vd2_schedule_chat"),)
 
 class Delivery(DB.Model):
@@ -216,20 +219,74 @@ h1{font-size:clamp(26px,3vw,36px);letter-spacing:-1.1px;margin:8px 0 10px;font-w
 .stack{display:grid;gap:14px}.stack label{display:grid;gap:8px;color:#c4d7e8;font-size:12px;font-weight:650}
 input,textarea,select{background:rgba(5,16,29,.72);color:#f1f8ff;border:1px solid rgba(155,195,225,.2);border-radius:11px;padding:13px 14px;width:100%;font:inherit;outline:none;transition:border-color .2s,box-shadow .2s,background .2s}input:focus,textarea:focus,select:focus{border-color:rgba(139,228,255,.65);box-shadow:0 0 0 3px rgba(139,228,255,.1);background:rgba(8,22,39,.95)}input[type=checkbox]{appearance:auto;width:18px;height:18px;padding:0;margin:0;accent-color:#76d9f4;flex:0 0 18px;cursor:pointer}
 .btn:disabled{opacity:.42;cursor:not-allowed;transform:none}textarea{min-height:145px;resize:vertical;line-height:1.6}.row{display:flex;align-items:center;gap:13px;border-top:1px solid var(--line);padding:14px 2px;transition:background .2s}.row:hover{background:rgba(124,190,226,.035)}.row .grow{flex:1;min-width:0}.small{font-size:11px}.pill{font-size:10px;border-radius:30px;padding:6px 10px;background:rgba(133,164,195,.14);color:#c8dced;border:1px solid rgba(158,195,229,.1);white-space:nowrap}.sent{background:rgba(62,196,151,.13);color:#8df0d0;border-color:rgba(141,240,208,.16)}.failed,.unknown{background:rgba(255,112,139,.13);color:#ff9caf;border-color:rgba(255,145,166,.16)}.paused{background:rgba(239,193,104,.13);color:#f4d69b;border-color:rgba(244,214,155,.15)}
-.flash{padding:13px 16px;background:rgba(43,153,116,.16);border:1px solid rgba(100,220,174,.24);border-radius:12px;margin-bottom:13px;color:#a9f4d4;animation:rise .3s both}.flash.error{background:rgba(199,69,91,.15);color:#ffc0cb;border-color:rgba(255,145,166,.22)}.empty{padding:30px;text-align:center;color:var(--muted)}.chat{display:flex;align-items:center;gap:12px}.chat input{width:18px}.chat small{display:block;color:var(--muted);margin-top:5px}.table{width:100%;border-collapse:collapse;font-size:12px}.table td,.table th{padding:14px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}.table th{color:#86a4bd;font-size:10px;text-transform:uppercase;letter-spacing:1px}.auth{min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at 50% 0%,rgba(78,169,217,.2),transparent 50%)}.auth .panel{width:min(100%,430px);padding:35px}.actions{display:flex;gap:8px;flex-wrap:wrap}.right{margin-left:auto}.notice{padding:15px 17px;border:1px solid rgba(139,190,231,.18);background:rgba(71,121,166,.1);border-radius:13px;color:#b7d7ed;margin-top:16px;font-size:12px;line-height:1.7}.head p{line-height:1.6}.side form button{min-width:112px}
+.flash{padding:13px 16px;background:rgba(43,153,116,.16);border:1px solid rgba(100,220,174,.24);border-radius:12px;margin-bottom:13px;color:#a9f4d4;animation:rise .3s both}.flash.error{background:rgba(199,69,91,.15);color:#ffc0cb;border-color:rgba(255,145,166,.22)}.empty{padding:30px;text-align:center;color:var(--muted)}.chat{display:flex;align-items:center;gap:12px}.chat input{width:18px}.chat small{display:block;color:var(--muted);margin-top:5px}.table-wrap{width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:13px}.schedule-table{min-width:760px}.schedule-table td{vertical-align:middle}.schedule-table td small{display:block;margin-top:5px}.schedule-table .chat{display:flex;align-items:center;gap:10px}.schedule-table .chat input{width:18px}.schedule-table select,.schedule-table input[type=datetime-local]{min-width:155px;padding:10px;font-size:12px}.schedule-table form{margin:0}.table{width:100%;border-collapse:collapse;font-size:12px}.table td,.table th{padding:14px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}.table th{color:#86a4bd;font-size:10px;text-transform:uppercase;letter-spacing:1px}.auth{min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at 50% 0%,rgba(78,169,217,.2),transparent 50%)}.auth .panel{width:min(100%,430px);padding:35px}.actions{display:flex;gap:8px;flex-wrap:wrap}.right{margin-left:auto}.notice{padding:15px 17px;border:1px solid rgba(139,190,231,.18);background:rgba(71,121,166,.1);border-radius:13px;color:#b7d7ed;margin-top:16px;font-size:12px;line-height:1.7}.head p{line-height:1.6}.side form button{min-width:112px}
 @keyframes rise{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}@keyframes glow{0%,100%{box-shadow:0 0 18px rgba(139,228,255,.08)}50%{box-shadow:0 0 30px rgba(139,228,255,.2)}}
 @media(prefers-reduced-motion:no-preference){.brand b{animation:glow 4s ease-in-out infinite}.panel:hover{border-color:rgba(139,228,255,.19)}}
 @media(max-width:1050px){.grid{grid-template-columns:repeat(2,1fr)}.content{padding:28px 24px}}
 @media(max-width:850px){.side{width:70px;padding:17px 7px}.brand{font-size:0;margin:0 0 30px}.brand:after{content:'V';font-size:20px}.nav a{font-size:0;text-align:center;justify-content:center;padding:13px}.nav a:before{width:8px;height:8px}.main{margin-left:70px;width:calc(100% - 70px)}header{padding:0 17px}.content{padding:22px 15px}.two{grid-template-columns:1fr}}
 @media(max-width:700px){.layout{display:block}.side{position:sticky;inset:0 auto auto;width:100%;height:auto;padding:9px 10px;display:flex;align-items:center;gap:10px;z-index:40;border-right:0;border-bottom:1px solid var(--line)}.brand{font-size:11px;margin:0;white-space:nowrap}.brand:after{display:none}.nav{display:flex;gap:3px;overflow-x:auto;flex:1;scrollbar-width:none}.nav::-webkit-scrollbar{display:none}.nav a{font-size:11px;white-space:nowrap;padding:9px 10px;gap:0}.nav a:before{display:none}.side form{position:static!important;margin:0}.side form button{padding:8px 10px;min-width:0;font-size:11px}.main{margin:0;width:100%}.content{padding:19px 12px 45px}.head{align-items:flex-start;flex-direction:column}.head .actions{flex-wrap:wrap}header{height:61px;padding:0 13px}.panel,.stat{padding:17px;border-radius:15px}.grid{gap:10px}.stat strong{font-size:25px}.table{display:block;overflow-x:auto;white-space:nowrap}}
-</style></head><body><canvas id="snowfall" aria-hidden="true"></canvas>{% if page=='login' %}<div class="auth"><div class="panel"><div class="brand">VACANCY <b>DESK</b></div><div class="eyebrow">PRIVATE WORKSPACE</div><h1>Вход в приложение</h1><p class="muted">Доступ только для владельца.</p><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Email<input type="email" name="email" required></label><label>Пароль<input type="password" name="password" required></label><button class="btn">Войти →</button></form></div></div>{% else %}<div class="layout"><aside class="side"><div class="brand">VACANCY <b>DESK</b></div><nav class="nav">{% for key,label in [('dashboard','Обзор'),('telegram','Telegram'),('chats','Чаты'),('send','Отправка'),('messages','Сообщения'),('schedules','Расписание'),('history','История'),('settings','Настройки')] %}<a class="{{ 'on' if page==key else '' }}" href="{{ url_for(key) }}">{{ label }}</a>{% endfor %}</nav><form method="post" action="{{ url_for('logout') }}" style="position:absolute;bottom:25px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn secondary">Выйти</button></form></aside><main class="main"><header><div><div class="eyebrow">PERSONAL TELEGRAM PUBLISHER</div><b>{{ title }}</b></div><span class="muted small">{{ current_user.email }}</span></header><div class="content">{% endif %}
+</style></head><body><canvas id="snowfall" aria-hidden="true"></canvas>{% if page=='login' %}<div class="auth"><div class="panel"><div class="brand">VACANCY <b>DESK</b></div><div class="eyebrow">PRIVATE WORKSPACE</div><h1>Вход в приложение</h1><p class="muted">Доступ только для владельца.</p><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Email<input type="email" name="email" required></label><label>Пароль<input type="password" name="password" required></label><button class="btn">Войти →</button></form></div></div>{% else %}<div class="layout"><aside class="side"><div class="brand">VACANCY <b>DESK</b></div><nav class="nav">{% for key,label in [('dashboard','Обзор'),('telegram','Telegram'),('chats','Чаты'),('send','Отправка'),('messages','Сообщения'),('schedules','Автопубликации'),('history','История'),('settings','Настройки')] %}<a class="{{ 'on' if page==key else '' }}" href="{{ url_for(key) }}">{{ label }}</a>{% endfor %}</nav><form method="post" action="{{ url_for('logout') }}" style="position:absolute;bottom:25px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn secondary">Выйти</button></form></aside><main class="main"><header><div><div class="eyebrow">PERSONAL TELEGRAM PUBLISHER</div><b>{{ title }}</b></div><span class="muted small">{{ current_user.email }}</span></header><div class="content">{% endif %}
 {% with fs=get_flashed_messages(with_categories=true) %}{% for cat,msg in fs %}<div class="flash {{ 'error' if cat=='error' else '' }}">{{ msg }}</div>{% endfor %}{% endwith %}
 {% if page=='dashboard' %}<div class="head"><div><div class="eyebrow">OVERVIEW / TODAY</div><h1>Панель публикаций</h1><p class="muted">Управление твоими Telegram-каналами и группами.</p></div><a class="btn" href="{{ url_for('schedules') }}">＋ Новое расписание</a></div><div class="grid"><div class="stat">Доступные чаты<strong>{{ chat_count }}</strong><span class="muted small">с правом публикации</span></div><div class="stat">Активные расписания<strong>{{ active_count }}</strong></div><div class="stat">Telegram<strong>{{ 'ONLINE' if connected else 'OFFLINE' }}</strong></div><div class="stat">Последние записи<strong>{{ log_count }}</strong></div></div><div class="panel"><h2>Быстрый старт</h2><p class="muted">1. Подключи Telegram → 2. Синхронизируй чаты → 3. Создай сообщение → 4. Настрой расписание.</p></div>
 {% elif page=='telegram' %}<div class="head"><div><div class="eyebrow">ACCOUNT CONNECTION</div><h1>Личный Telegram</h1><p class="muted">Код и пароль 2FA вводятся только в этом приложении.</p></div><span class="pill {{ 'sent' if conn and conn.status=='connected' else 'paused' }}">{{ 'Подключён' if conn and conn.status=='connected' else 'Не подключён' }}</span></div><div class="panel" style="max-width:650px">{% if conn and conn.status=='connected' %}<h2>Telegram подключён</h2><p class="muted">{{ conn.phone_masked }}</p><form method="post" onsubmit="return confirm('Отключить Telegram?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn danger" name="action" value="disconnect">Отключить</button></form>{% else %}<h2>Шаг 1. Запросить код</h2><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="send_code"><label>Номер телефона<input name="phone" placeholder="+380XXXXXXXXX" required></label><button class="btn">Запросить код</button></form><hr style="border-color:var(--line);margin:22px 0"><h2>Шаг 2. Подтвердить</h2><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="verify"><label>Код Telegram<input name="code" inputmode="numeric"></label><label>Пароль 2FA (если включён)<input type="password" name="password"></label><button class="btn secondary">Подтвердить вход</button></form>{% endif %}</div><div class="notice">Сессия хранится зашифрованной в PostgreSQL. Не передавай код, 2FA-пароль или сессию. После отключения проверь Telegram → Настройки → Устройства.</div>
 {% elif page=='chats' %}<div class="head"><div><div class="eyebrow">DESTINATIONS</div><h1>Чаты и каналы</h1><p class="muted">Выбирай только места, где у тебя есть право писать.</p></div><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn secondary" name="action" value="sync">↻ Синхронизировать</button></form></div><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="panel"><div class="head"><h2>Список чатов ({{ chats|length }})</h2><div class="actions"><button type="button" class="btn secondary" onclick="toggleChecks('chat_ids',true)">Выбрать все</button><button type="button" class="btn secondary" onclick="toggleChecks('chat_ids',false)">Снять все</button><button class="btn">Сохранить выбор</button></div></div>{% for c in chats %}<label class="row chat"><input type="checkbox" name="chat_ids" value="{{ c.id }}" {% if c.selected %}checked{% endif %} {% if c.access!='can_post' %}disabled{% endif %}><span class="grow"><b>{{ c.title }}</b><small>{{ c.kind }} · {{ c.tg_id }}</small></span><span class="pill {{ 'sent' if c.access=='can_post' else 'failed' }}">{{ 'Можно публиковать' if c.access=='can_post' else 'Нет прав' }}</span></label>{% else %}<div class="empty">Нажми «Синхронизировать».</div>{% endfor %}</div></form>
 {% elif page=='send' %}<div class="head"><div><div class="eyebrow">QUICK PUBLISH</div><h1>Новая отправка</h1><p class="muted">Выбери сохранённые чаты, напиши текст и отправь один раз.</p></div></div><div class="panel"><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Текст сообщения<textarea name="body" required maxlength="4000" placeholder="Вставь текст публикации…"></textarea></label><div class="head"><h2>Куда отправить</h2><div class="actions"><button type="button" class="btn secondary" onclick="toggleChecks('send_chat_ids',true)">Выбрать все</button><button type="button" class="btn secondary" onclick="toggleChecks('send_chat_ids',false)">Снять все</button></div></div>{% for c in chats %}<label class="row chat"><input type="checkbox" name="send_chat_ids" value="{{ c.id }}" checked><span class="grow"><b>{{ c.title }}</b><small>{{ c.kind }}</small></span><span class="pill sent">Можно публиковать</span></label>{% else %}<div class="empty">Нет выбранных чатов. Сначала открой «Чаты» и сохрани выбор.</div>{% endfor %}<button class="btn" {% if not chats %}disabled{% endif %}>Отправить выбранным чатам</button></form></div><div class="notice">Отправляй только в чаты, где у тебя есть разрешение на публикацию и где такие сообщения ожидаемы. За один запуск можно выбрать до 10 чатов; отправка идёт последовательно.</div>
 {% elif page=='messages' %}<div class="head"><div><div class="eyebrow">CONTENT LIBRARY</div><h1>Сообщения</h1></div></div><div class="two"><div class="panel"><h2>Новое сообщение</h2><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Название<input name="title" required maxlength="160"></label><label>Текст<textarea name="body" required maxlength="4000"></textarea></label><label>Формат<select name="parse_mode"><option value="html">HTML</option><option value="md">Markdown</option><option value="">Обычный текст</option></select></label><button class="btn">Сохранить</button></form></div><div class="panel"><h2>Сохранённые сообщения</h2>{% for m in messages %}<div class="row"><div class="grow"><b>{{ m.title }}</b><p class="muted small">{{ m.body[:180] }}</p></div><form method="post" action="{{ url_for('delete_message',mid=m.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn danger">Удалить</button></form></div>{% else %}<div class="empty">Пока пусто.</div>{% endfor %}</div></div>
-{% elif page=='schedules' %}<div class="head"><div><div class="eyebrow">AUTOMATION</div><h1>Расписание</h1></div></div><div class="two"><div class="panel"><h2>Создать расписание</h2>{% if not messages or not chats %}<p class="muted">Нужны сохранённое сообщение и выбранные чаты с правом публикации.</p>{% else %}<form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Сообщение<select name="message_id">{% for m in messages %}<option value="{{ m.id }}">{{ m.title }}</option>{% endfor %}</select></label><label>Интервал<select name="interval"><option value="0">Один раз в выбранное время</option><option value="300">Каждые 5 минут</option><option value="1800">Каждые 30 минут</option><option value="3600">Каждый час</option></select></label><label>Начало (Europe/Kyiv)<input type="datetime-local" name="start_at" required></label><label>Окончание<input type="datetime-local" name="end_at"></label><b class="small">Выбранные чаты</b>{% for c in chats %}<label class="chat"><input type="checkbox" name="chat_ids" value="{{ c.id }}" checked>{{ c.title }}</label>{% endfor %}<button class="btn">Создать расписание</button></form>{% endif %}</div><div class="panel"><h2>Текущие расписания</h2>{% for s in schedules %}<div class="row"><div class="grow"><b>{{ s.message.title }}</b><p class="muted small">{% if s.interval_seconds==0 %}Однократная публикация{% else %}Каждые {{ s.interval_seconds//60 }} мин{% endif %} · следующий запуск {{ s.next_run_at|kyivtime }} Kyiv</p>{% if s.paused_reason %}<small style="color:var(--r)">{{ s.paused_reason }}</small>{% endif %}</div><span class="pill {{ s.status }}">{{ s.status }}</span>{% if s.status!='completed' %}<form method="post" action="{{ url_for('schedule_action',sid=s.id,action='pause' if s.status=='active' else 'resume') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn secondary">{{ 'Пауза' if s.status=='active' else 'Возобновить' }}</button></form>{% endif %}</div>{% else %}<div class="empty">Расписаний пока нет.</div>{% endfor %}</div></div><div class="notice">FloodWait приостанавливает все расписания аккаунта. Неопределённый результат не отправляется повторно автоматически.</div>
+{% elif page=='schedules' %}
+<div class="head">
+  <div><div class="eyebrow">PUBLICATION CONTROL</div><h1>Автопубликации</h1><p class="muted">Отдельный интервал и время запуска для каждого выбранного чата.</p></div>
+  <span class="pill sent">Europe / Kyiv</span>
+</div>
+<div class="panel">
+  <h2>Новая кампания</h2>
+  {% if not messages or not chats %}
+    <p class="muted">Сначала сохрани сообщение и выбери доступные чаты в разделе «Чаты».</p>
+  {% else %}
+  <form method="post" class="stack" id="schedule-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Текст публикации
+      <select name="message_id" required>{% for m in messages %}<option value="{{ m.id }}">{{ m.title }}</option>{% endfor %}</select>
+    </label>
+    <div class="head" style="margin:8px 0 0"><div><h2 style="margin:0">Настройки по чатам</h2><p class="muted small">Отметь нужные чаты и задай каждому собственное время.</p></div><div class="actions"><button type="button" class="btn secondary" onclick="toggleChecks('chat_ids',true)">Выбрать все</button><button type="button" class="btn secondary" onclick="toggleChecks('chat_ids',false)">Снять все</button></div></div>
+    <div class="table-wrap"><table class="table schedule-table">
+      <thead><tr><th>Чат</th><th>Интервал</th><th>Первый запуск (Киев)</th></tr></thead>
+      <tbody>
+      {% for c in chats %}
+      <tr>
+        <td><label class="chat"><input type="checkbox" name="chat_ids" value="{{ c.id }}"><span><b>{{ c.title }}</b><small>{{ c.kind }} · разрешена публикация</small></span></label></td>
+        <td><select name="interval_{{ c.id }}"><option value="1800">Каждые 30 минут</option><option value="3600">Каждый час</option><option value="0">Один раз</option></select></td>
+        <td><input type="datetime-local" name="start_{{ c.id }}" aria-label="Время первого запуска для {{ c.title }}"><small class="muted">Пусто — начать сразу</small></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <button class="btn" {% if not chats %}disabled{% endif %}>Сохранить настройки и запустить →</button>
+  </form>
+  {% endif %}
+</div>
+<div class="panel">
+  <div class="head"><div><h2>Таблица кампаний</h2><p class="muted small">Каждый чат хранит собственный интервал и время следующего запуска.</p></div><span class="pill">{{ schedules|length }} настроек</span></div>
+  <div class="table-wrap"><table class="table schedule-table">
+    <thead><tr><th>Чат</th><th>Публикация</th><th>Интервал</th><th>Следующий запуск</th><th>Статус</th><th>Действие</th></tr></thead>
+    <tbody>
+    {% for s in schedules %}
+      {% for link in s.chat_links %}
+      <tr>
+        <td><b>{{ link.chat.title if link.chat else 'Чат удалён' }}</b></td>
+        <td>{{ s.message.title if s.message else '—' }}</td>
+        <td>{% if s.interval_seconds==0 %}Один раз{% else %}Каждые {{ s.interval_seconds//60 }} мин{% endif %}</td>
+        <td>{{ s.next_run_at|kyivtime }}<small class="muted">Киев</small></td>
+        <td><span class="pill {{ s.status }}">{{ {'active':'Активно','paused':'Пауза','completed':'Завершено'}.get(s.status,s.status) }}</span>{% if s.paused_reason %}<small class="muted">{{ s.paused_reason }}</small>{% endif %}</td>
+        <td>{% if s.status!='completed' %}<form method="post" action="{{ url_for('schedule_action',sid=s.id,action='pause' if s.status=='active' else 'resume') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn secondary">{{ 'Пауза' if s.status=='active' else 'Продолжить' }}</button></form>{% else %}<span class="muted">—</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    {% else %}
+      <tr><td colspan="6" class="empty">Пока нет кампаний. Настрой первый запуск выше.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+<div class="notice">Публикации выполняются только в чатах, где у аккаунта есть подтверждённое право отправки и где такие объявления ожидаемы. Интервалы сохраняются отдельно. При ограничениях Telegram очередь приостанавливается; неизвестный результат автоматически не дублируется.</div>
 {% elif page=='history' %}<div class="head"><div><div class="eyebrow">DELIVERY LOG</div><h1>История публикаций</h1></div><form method="get"><select name="status" onchange="this.form.submit()"><option value="">Все статусы</option>{% for x in ['queued','in_progress','sent','failed','paused','unknown'] %}<option {% if status==x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></form></div><div class="panel"><table class="table"><tr><th>Чат</th><th>Сообщение</th><th>Время</th><th>Статус</th><th>Ошибка</th></tr>{% for l in logs %}<tr><td>{{ l.chat.title if l.chat else '—' }}</td><td>{{ l.message.title if l.message else '—' }}</td><td>{{ l.created_at|kyivtime }}</td><td><span class="pill {{ l.status }}">{{ l.status }}</span></td><td>{{ l.error or '—' }}</td></tr>{% else %}<tr><td colspan="5" class="empty">История пуста.</td></tr>{% endfor %}</table></div>
 {% elif page=='settings' %}<div class="head"><div><div class="eyebrow">SECURITY</div><h1>Настройки</h1></div></div><div class="panel" style="max-width:650px"><h2>Сменить пароль</h2><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Текущий пароль<input type="password" name="old_password" required></label><label>Новый пароль (минимум 12 символов)<input type="password" name="new_password" minlength="12" required></label><button class="btn">Обновить пароль</button></form></div>{% endif %}
 {% if page!='login' %}</div></main></div>{% endif %}<script>
@@ -396,19 +453,36 @@ def delete_message(mid):
 @login_required
 def schedules():
     conn=Connection.query.filter_by(user_id=current_user.id,status="connected").first()
-    chats=Chat.query.filter_by(connection_id=conn.id,access="can_post",selected=True).all() if conn else []
-    messages=Message.query.filter_by(user_id=current_user.id).all()
+    chats=Chat.query.filter_by(connection_id=conn.id,access="can_post",selected=True).order_by(Chat.title).all() if conn else []
+    messages=Message.query.filter_by(user_id=current_user.id).order_by(Message.created_at.desc()).all()
     if request.method=="POST":
         try:
-            mid=int(request.form["message_id"]); interval=int(request.form["interval"]); ids={int(x) for x in request.form.getlist("chat_ids") if x.isdigit()}
-            start=local_utc(request.form["start_at"]); end=local_utc(request.form["end_at"]) if interval!=0 and request.form.get("end_at") else None
+            mid=int(request.form["message_id"])
+            ids={int(x) for x in request.form.getlist("chat_ids") if x.isdigit()}
             m=Message.query.filter_by(id=mid,user_id=current_user.id).first_or_404()
-            if interval not in (0,300,1800,3600) or not ids or not ids.issubset({c.id for c in chats}) or (end and end<=start): raise ValueError("Проверь интервал, чаты и время.")
-            s=Schedule(user_id=current_user.id,message_id=m.id,interval_seconds=interval,start_at=start,end_at=end,next_run_at=start,status="active");DB.session.add(s);DB.session.flush()
-            for cid in ids: DB.session.add(ScheduleChat(schedule_id=s.id,chat_id=cid))
-            DB.session.commit();flash("Расписание создано.")
-        except Exception as e: DB.session.rollback();flash("Не удалось создать расписание: "+str(e)[:180],"error")
-    return page("schedules","Расписание",schedules=Schedule.query.filter_by(user_id=current_user.id).order_by(Schedule.id.desc()).all(),messages=messages,chats=chats)
+            allowed={c.id:c for c in chats}
+            if not ids or not ids.issubset(set(allowed)):
+                raise ValueError("Выбери хотя бы один доступный чат.")
+            created=0
+            now=datetime.now(timezone.utc)
+            for cid in sorted(ids):
+                interval=int(request.form.get("interval_"+str(cid),"1800"))
+                if interval not in (0,1800,3600):
+                    raise ValueError("Для каждого чата выбери допустимый интервал.")
+                raw_start=request.form.get("start_"+str(cid),"").strip()
+                start=local_utc(raw_start) if raw_start else now
+                s=Schedule(user_id=current_user.id,message_id=m.id,interval_seconds=interval,start_at=start,end_at=None,next_run_at=start,status="active")
+                DB.session.add(s)
+                DB.session.flush()
+                DB.session.add(ScheduleChat(schedule_id=s.id,chat_id=cid))
+                created+=1
+            DB.session.commit()
+            flash(f"Сохранено: отдельные настройки созданы для {created} чатов.")
+        except Exception as e:
+            DB.session.rollback()
+            flash("Не удалось сохранить настройки: "+str(e)[:180],"error")
+    rows=Schedule.query.filter_by(user_id=current_user.id).order_by(Schedule.id.desc()).all()
+    return page("schedules","Автопубликации",schedules=rows,messages=messages,chats=chats)
 
 @flask_app.post("/schedules/<int:sid>/<action>")
 @login_required
