@@ -68,10 +68,14 @@ def process_due_deliveries():
                 schedule.status = "completed"
                 schedule.paused_reason = None
             else:
-                schedule.next_run_at = max(
-                    slot + timedelta(seconds=schedule.interval_seconds),
-                    now + timedelta(seconds=schedule.interval_seconds),
-                )
+                # Keep the configured wall-clock cadence instead of drifting from
+                # the time this polling pass happened to execute. Skip missed slots
+                # after an outage rather than sending a burst of stale messages.
+                next_slot = slot + timedelta(seconds=schedule.interval_seconds)
+                if next_slot <= now:
+                    missed = int((now - next_slot).total_seconds() // schedule.interval_seconds) + 1
+                    next_slot += timedelta(seconds=missed * schedule.interval_seconds)
+                schedule.next_run_at = next_slot
 
         # Mark abandoned in-progress attempts unknown; never auto-send them again.
         stale = (
@@ -121,14 +125,14 @@ def start_scheduler():
         _scheduler.add_job(
             process_due_deliveries,
             trigger="interval",
-            seconds=15,
+            seconds=5,
             id="vacancy-desk-inline-scheduler",
             max_instances=1,
             coalesce=True,
             misfire_grace_time=60,
         )
         _scheduler.start()
-        log.info("Inline schedule processor started (15-second polling, no Redis).")
+        log.info("Inline schedule processor started (5-second polling, no Redis).")
 
 
 start_scheduler()
