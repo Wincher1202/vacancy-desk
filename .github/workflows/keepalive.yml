@@ -1,0 +1,21 @@
+name: Keep Render awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: render-keepalive
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Wake VACANCY DESK health endpoint
+        run: |
+          curl --fail --silent --show-error --location \
+            --max-time 40 \
+            https://vacancy-desk-7tpz.onrender.com/healthz
