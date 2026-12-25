@@ -1,9 +1,9 @@
 name: Keep Render service awake
 
 on:
+  push:
+    branches: [main]
   schedule:
-    # Render Free can sleep after 15 minutes without external traffic.
-    # Five-minute pings reduce the chance of the in-process scheduler being suspended.
     - cron: "*/5 * * * *"
   workflow_dispatch:
 
