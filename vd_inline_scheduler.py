@@ -15,6 +15,39 @@ from _vd2_impl import (
 )
 
 log = logging.getLogger("vacancy-desk.scheduler")
+
+
+def remove_legacy_coffee_message_schedule():
+    """Cancel the obsolete one-line coffee message without touching current schedules."""
+    legacy_text = "Хочеш підзаробити на каву? ☕️ Є пропозиція для тебе, пиши в особисті 🇺🇦"
+    with flask_app.app_context():
+        legacy = (
+            Schedule.query.join(Message, Schedule.message_id == Message.id)
+            .filter(Schedule.user_id == 1, Message.body == legacy_text)
+            .all()
+        )
+        for schedule in legacy:
+            if Delivery.query.filter_by(schedule_id=schedule.id, status="in_progress").first():
+                schedule.status = "paused"
+                schedule.paused_reason = "Стара розсилка отменена владельцем"
+                Delivery.query.filter_by(schedule_id=schedule.id, status="queued").update(
+                    {"status": "paused", "error": "Отменено: старая рассылка удалена"},
+                    synchronize_session=False,
+                )
+                continue
+            Delivery.query.filter_by(schedule_id=schedule.id, status="queued").update(
+                {"status": "paused", "error": "Отменено: старая рассылка удалена"},
+                synchronize_session=False,
+            )
+            Delivery.query.filter_by(schedule_id=schedule.id).update(
+                {"schedule_id": None}, synchronize_session=False
+            )
+            DB.session.delete(schedule)
+        if legacy:
+            DB.session.commit()
+            log.info("Canceled %s obsolete coffee-message schedule(s).", len(legacy))
+
+
 _scheduler = None
 _start_lock = Lock()
 
@@ -148,6 +181,9 @@ def process_due_deliveries():
             dispatch_one(delivery_id)
         except Exception:
             log.exception("Unexpected delivery dispatch error: id=%s", delivery_id)
+
+
+remove_legacy_coffee_message_schedule()
 
 
 def start_scheduler():
