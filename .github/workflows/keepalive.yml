@@ -2,7 +2,7 @@ name: Keep Render awake
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 concurrency:
@@ -18,4 +18,4 @@ jobs:
         run: |
           curl --fail --silent --show-error --location \
             --max-time 40 \
-            https://vacancy-desk-7tpz.onrender.com/healthz
+            https://vacancy-desk-7tpz.onrender.com/health
