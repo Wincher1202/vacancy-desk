@@ -37,6 +37,23 @@ def process_due_deliveries():
                 continue
 
             slot = schedule.next_run_at
+
+            # Do not accumulate an unbounded backlog when a campaign's previous
+            # round is still being delivered to its selected chats. Skip this
+            # cadence slot and keep the next future wall-clock slot.
+            pending = (
+                Delivery.query.filter_by(schedule_id=schedule.id)
+                .filter(Delivery.status.in_(("queued", "in_progress")))
+                .first()
+            )
+            if pending:
+                next_slot = slot + timedelta(seconds=schedule.interval_seconds)
+                if next_slot <= now:
+                    missed = int((now - next_slot).total_seconds() // schedule.interval_seconds) + 1
+                    next_slot += timedelta(seconds=missed * schedule.interval_seconds)
+                schedule.next_run_at = next_slot
+                continue
+
             message = DB.session.get(Message, schedule.message_id)
 
             if message:
