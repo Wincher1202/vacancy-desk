@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Шаблоны — {{ app_name }}{% endblock %}
+{% block content %}
+<div class="app-layout">
+  <aside class="sidebar">{% set active='templates' %}{% include "partials/nav.html" %}</aside>
+  <main class="main-area">
+    <header class="topbar">
+      <div>
+        <div class="breadcrumb">РАБОЧЕЕ ПРОСТРАНСТВО <span>/</span> ШАБЛОНЫ</div>
+        <h1>Текстовые шаблоны</h1>
+        <p>Сохраняйте удачные фрагменты описаний и вставляйте их в новые вакансии одним нажатием.</p>
+      </div>
+      <div class="topbar-actions"><a class="outline-button large" href="/vacancies/new">Новая вакансия</a></div>
+    </header>
+    {% include "partials/flash.html" %}
+
+    <div class="detail-grid">
+      <section class="panel">
+        <div class="panel-heading"><div><span class="eyebrow">МОИ ШАБЛОНЫ</span><h2>Сохранённые тексты</h2><p>Нажмите на шаблон, чтобы раскрыть редактирование. Шаблон можно вставить в поле «Описание» на странице создания или редактирования вакансии.</p></div><span class="badge violet">{{ drafts|length }} шт.</span></div>
+        {% for d in drafts %}
+        <details class="template-card">
+          <summary><b>{{ d.title }}</b><small>обновлён {{ d.updated_at|local_time(default_timezone) }}</small></summary>
+          <div class="template-preview">{{ d.body|striptags }}</div>
+          <form method="post" action="/drafts/{{ d.id }}/update" class="form-fields">
+            <input type="hidden" name="csrf" value="{{ session.csrf_token }}">
+            <div class="field"><label for="draftTitle{{ d.id }}">Название шаблона</label><input id="draftTitle{{ d.id }}" name="title" type="text" maxlength="160" value="{{ d.title }}" required></div>
+            <div class="field"><label for="draftBody{{ d.id }}">Текст шаблона</label><textarea id="draftBody{{ d.id }}" name="body" rows="5" maxlength="12000" required>{{ d.body }}</textarea><small>Поддерживаются теги Telegram HTML. Лимит — {{ max_message_chars }} видимых символов.</small></div>
+            <div class="form-actions"><button class="primary-button">Сохранить изменения</button></div>
+          </form>
+          <form method="post" action="/drafts/{{ d.id }}/delete" onsubmit="return confirm('Удалить этот шаблон? Уже созданные вакансии и публикации не изменятся.')" style="margin-top:9px">
+            <input type="hidden" name="csrf" value="{{ session.csrf_token }}"><button class="danger-button">Удалить шаблон</button>
+          </form>
+        </details>
+        {% else %}
+        <div class="empty-state">
+          <span>◇</span>
+          <b>Шаблонов пока нет</b>
+          <p>Сохраните шаблон справа или откройте вакансию и нажмите «Сохранить как шаблон» — её основной текст появится здесь.</p>
+        </div>
+        {% endfor %}
+      </section>
+
+      <aside class="panel">
+        <div class="panel-heading"><div><span class="eyebrow">НОВЫЙ ШАБЛОН</span><h2>Добавить текст</h2><p>Пригодится для описания компании, условий оформления, стандартных требований или призывов откликнуться.</p></div><span class="heading-icon">＋</span></div>
+        <form method="post" action="/drafts" class="form-fields">
+          <input type="hidden" name="csrf" value="{{ session.csrf_token }}">
+          <div class="field"><label for="newTemplateTitle">Название шаблона</label><input id="newTemplateTitle" name="title" type="text" maxlength="160" placeholder="Например: Условия работы в нашей компании" required></div>
+          <div class="field"><label for="newTemplateBody">Текст шаблона</label><textarea id="newTemplateBody" name="body" rows="8" maxlength="12000" placeholder="Напишите текст..." required></textarea><small>Можно использовать эмодзи и HTML-теги: &lt;b&gt;, &lt;i&gt;, &lt;u&gt;, &lt;code&gt;, &lt;blockquote&gt;, &lt;a href="..."&gt;.</small></div>
+          <div class="form-actions"><button class="primary-button">Сохранить шаблон <span>→</span></button></div>
+        </form>
+        <hr class="divider">
+        <div class="telegram-note"><b>Совет</b><p>Шаблоны не отправляются как отдельные сообщения. Они служат заготовками текста внутри вашей вакансии. Для публикации выберите вакансию и её вариант текста в расписании.</p></div>
+      </aside>
+    </div>
+    <footer class="page-footer">VACANCY DESK <span>·</span> БИБЛИОТЕКА ТЕКСТОВ</footer>
+  </main>
+</div>
+{% endblock %}

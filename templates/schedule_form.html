@@ -1,0 +1,229 @@
+{% extends "base.html" %}
+{% block title %}{% if mode == 'edit' %}Изменить расписание{% else %}Новое расписание{% endif %} — {{ app_name }}{% endblock %}
+{% block content %}
+{% set sc = schedule %}
+{% set current_tz = sc.timezone if sc else default_timezone %}
+{% set current_recurrence = sc.recurrence if sc else 'once' %}
+{% set current_unit = sc.unit if sc and sc.recurrence == 'custom' else 'day' %}
+{% set current_interval = sc.interval if sc and sc.recurrence != 'once' else 1 %}
+{% set selected_weekdays = sc.weekdays.split(',') if sc and sc.weekdays else [] %}
+{% set current_month_day = sc.month_day if sc and sc.month_day else '' %}
+{% set end_date_value = sc.end_date.isoformat() if sc and sc.end_date else '' %}
+<div class="app-layout">
+  <aside class="sidebar">{% set active='schedule' %}{% include "partials/nav.html" %}</aside>
+  <main class="main-area">
+    <header class="topbar">
+      <div>
+        <div class="breadcrumb"><a href="/schedule">РАСПИСАНИЕ</a> <span>/</span> {% if mode == 'edit' %}ИЗМЕНЕНИЕ{% else %}НОВОЕ{% endif %}</div>
+        <h1>{% if mode == 'edit' %}Изменить расписание{% else %}Новое расписание{% endif %}</h1>
+        <p>{% if mode == 'edit' %}Измените дату, время или правило повторения. Получатели сохранятся.{% else %}Выберите чаты для публикации и настройте дату, время и повторение.{% endif %}</p>
+      </div>
+      <div class="topbar-actions"><a class="outline-button large" href="/schedule">← К расписаниям</a></div>
+    </header>
+    {% include "partials/flash.html" %}
+
+    <form method="post" action="{% if mode == 'edit' %}/schedule/{{ sc.id }}/edit{% else %}/schedule{% endif %}" id="scheduleForm">
+      <input type="hidden" name="csrf" value="{{ session.csrf_token }}">
+      {% if mode == 'new' %}<input type="hidden" name="vacancy_id" value="{{ vacancy.id }}">{% endif %}
+      <div class="detail-grid">
+        <section class="panel">
+          {% if vacancy %}
+          <div class="notice-panel" style="margin-top:0;margin-bottom:15px">
+            <b>Вакансия: {{ vacancy.title }}</b>
+            <p>{% if variants %}Доступно вариантов текста: {{ variants|length }}. Для каждого чата можно выбрать свой вариант.{% else %}Используется основной текст вакансии. Дополнительные варианты можно создать в карточке вакансии.{% endif %} <a class="text-link" href="/vacancies/{{ vacancy.id }}" target="_blank" rel="noopener">Открыть вакансию ↗</a></p>
+          </div>
+          {% endif %}
+
+          <div class="form-section">
+            <h3 class="form-section-title">1. Куда публиковать</h3>
+            {% if mode == 'new' %}
+            <p class="form-section-desc">Отметьте от 1 до 10 чатов. В списке — только чаты, где подтверждено разрешение администратора и права бота. Публикация в остальные недоступна.</p>
+            {% if groups %}
+            <div class="targets-toolbar"><small>Получатели рассылки</small><button type="button" class="outline-button" id="toggleAllTargets">Выбрать все / снять</button></div>
+            {% for g in groups %}
+            <div class="schedule-target-row">
+              <label class="target-pick">
+                <input type="checkbox" name="group_ids" value="{{ g.id }}" class="target-checkbox">
+                <span><b>{{ g.title }}</b><small>{{ chat_handle(g) }} · {{ chat_type_label(g.chat_type) }} · {{ g.folder }}</small></span>
+              </label>
+              <div class="variant-select-wrap">
+                <label for="variant_for_{{ g.id }}">Текст для этого чата</label>
+                <select id="variant_for_{{ g.id }}" name="variant_for_{{ g.id }}">
+                  <option value="">Основной текст вакансии</option>
+                  {% for v in variants %}<option value="{{ v.id }}">{{ v.name }}</option>{% endfor %}
+                </select>
+              </div>
+            </div>
+            {% endfor %}
+            {% if blocked_group_count %}
+            <div class="notice-panel warning"><b>Ещё {{ blocked_group_count }} чат(ов) недоступны</b><p>У них не подтверждены разрешение администратора, права бота или чат отключён для кампаний. <a class="text-link" href="/chats">Проверить чаты →</a></p></div>
+            {% endif %}
+            {% else %}
+            <div class="notice-panel warning"><b>Нет готовых чатов</b><p>Для расписания нужен хотя бы один чат с подтверждённым разрешением администратора и проверенными правами бота. <a class="text-link" href="/chats">Перейти к чатам →</a></p></div>
+            {% endif %}
+            {% else %}
+            <p class="form-section-desc">Получатели и выбранные для них варианты текста не изменяются при редактировании времени. Чтобы изменить список чатов или тексты, создайте новое расписание из вакансии.</p>
+            <div class="schedule-edit-recipients">
+              {% for t in targets %}<span class="target-chip">{% if t.group %}{{ t.group.title }}{% else %}Чат удалён{% endif %}<span>· {{ t.variant.name if t.variant else 'Основной текст' }}</span></span>{% else %}<span class="target-chip">Получатели не найдены</span>{% endfor %}
+            </div>
+            {% endif %}
+          </div>
+
+          <div class="form-section">
+            <h3 class="form-section-title">2. Когда публиковать</h3>
+            <p class="form-section-desc">Время указывается в выбранном часовом поясе. Порядок публикаций по чатам — с интервалом, который задаёт планировщик; все сообщения одной даты попадают в очередь одновременно.</p>
+            <div class="form-fields">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="timezone">Часовой пояс</label>
+                  <select id="timezone" name="timezone" required>
+                    {% if current_tz not in common_timezones %}<option value="{{ current_tz }}" selected>{{ current_tz }}</option>{% endif %}
+                    {% for tz in common_timezones %}<option value="{{ tz }}" {% if tz == current_tz %}selected{% endif %}>{{ tz }}</option>{% endfor %}
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="recurrence">Режим публикации</label>
+                  <select id="recurrence" name="recurrence" required>
+                    <option value="once" {% if current_recurrence == 'once' %}selected{% endif %}>Однократно</option>
+                    <option value="daily" {% if current_recurrence == 'daily' %}selected{% endif %}>Ежедневно / каждые N дней</option>
+                    <option value="weekly" {% if current_recurrence == 'weekly' %}selected{% endif %}>Еженедельно по дням недели</option>
+                    <option value="custom" {% if current_recurrence == 'custom' %}selected{% endif %}>Свой график</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="start_date">Дата первой публикации</label>
+                  <input id="start_date" name="start_date" type="date" value="{{ default_start }}" required>
+                </div>
+                <div class="field">
+                  <label for="local_time">Время публикации</label>
+                  <input id="local_time" name="local_time" type="time" value="{{ default_time }}" required>
+                  <small>В выбранном часовом поясе.</small>
+                </div>
+              </div>
+
+              <div class="form-grid">
+                <div class="field" id="intervalWrap">
+                  <label for="interval" id="intervalLabel">Повторять каждые N дней</label>
+                  <input id="interval" name="interval" type="number" min="1" max="365" value="{{ current_interval }}" required>
+                  <small id="intervalHint">Минимальный интервал — 1 день.</small>
+                </div>
+                <div class="field settings-hidden" id="customUnitWrap">
+                  <label for="custom_unit">Единица своего графика</label>
+                  <select id="custom_unit" name="custom_unit">
+                    <option value="day" {% if current_unit == 'day' %}selected{% endif %}>Дни</option>
+                    <option value="week" {% if current_unit == 'week' %}selected{% endif %}>Недели</option>
+                    <option value="month" {% if current_unit == 'month' %}selected{% endif %}>Месяцы</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="field settings-hidden" id="weekdaysWrap">
+                <label>Дни недели для публикации</label>
+                <div class="checkbox-grid">
+                  {% for d, label in weekday_short.items() %}
+                  <label class="weekday-pill"><input type="checkbox" name="weekdays" value="{{ d }}" {% if (d|string) in selected_weekdays %}checked{% endif %}>{{ label }} · {{ ['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'][d] }}</label>
+                  {% endfor %}
+                </div>
+                <small>Выберите один или несколько дней. Для режима «Свой график» дни недели используются, когда единица — «Недели».</small>
+              </div>
+
+              <div class="field settings-hidden" id="monthDayWrap">
+                <label for="month_day">День месяца</label>
+                <input id="month_day" name="month_day" type="number" min="1" max="31" value="{{ current_month_day }}" placeholder="Например: 15">
+                <small>Если в месяце нет такого числа, публикация будет назначена на последний день месяца.</small>
+              </div>
+
+              <div class="field" id="endDateWrap">
+                <label for="end_date">Дата окончания (необязательно)</label>
+                <input id="end_date" name="end_date" type="date" value="{{ end_date_value }}">
+                <small>Оставьте пустым, чтобы повторять бессрочно до отмены расписания. Последняя публикация не будет позже этой даты.</small>
+              </div>
+
+              <div class="notice-panel" id="onceHint">
+                <b>Однократная публикация</b>
+                <p>После наступления даты и времени сообщение будет отправлено автоматически. До наступления времени расписание можно приостановить, отменить или изменить.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-actions" style="margin-top:17px;padding-top:17px;border-top:1px solid var(--vd-line-soft)">
+            <button class="primary-button large" {% if mode == 'new' and not groups %}disabled{% endif %}>{% if mode == 'edit' %}Сохранить изменения{% else %}Создать расписание <span>→</span>{% endif %}</button>
+            <a class="outline-button large" href="/schedule">Отмена</a>
+          </div>
+        </section>
+
+        <aside>
+          <section class="panel">
+            <div class="panel-heading"><div><span class="eyebrow">КАК РАБОТАЕТ</span><h2>Автопубликация</h2></div></div>
+            <ul class="steps-list">
+              <li><span class="step-number">1</span><span>В назначенное время планировщик создаёт отдельную публикацию для каждого выбранного чата.</span></li>
+              <li><span class="step-number">2</span><span>Бот VACANCY DESK отправляет текст через Telegram Bot API ровно в тот чат, где у него есть права администратора.</span></li>
+              <li><span class="step-number">3</span><span>Результат каждой отправки появляется в разделе «История»: опубликовано, ошибка или отменено.</span></li>
+            </ul>
+          </section>
+          <section class="panel">
+            <div class="panel-heading"><div><span class="eyebrow">ВАЖНО</span><h2>Перед запуском</h2></div></div>
+            <div class="hint-box">
+              Отправка всегда выполняется от имени бота, а не личного Telegram-аккаунта. Если сервис спит на бесплатном тарифе Render, настройте внешний пинг <code>/internal/tick</code> для пробуждения. Не публикуйте чаще, чем это допускают правила чата и Telegram.
+            </div>
+          </section>
+        </aside>
+      </div>
+    </form>
+    <footer class="page-footer">VACANCY DESK <span>·</span> НАСТРОЙКА РАСПИСАНИЯ</footer>
+  </main>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  var recurrence = document.getElementById('recurrence');
+  var customUnit = document.getElementById('custom_unit');
+  var interval = document.getElementById('interval');
+  var intervalWrap = document.getElementById('intervalWrap');
+  var intervalLabel = document.getElementById('intervalLabel');
+  var intervalHint = document.getElementById('intervalHint');
+  var customUnitWrap = document.getElementById('customUnitWrap');
+  var weekdaysWrap = document.getElementById('weekdaysWrap');
+  var monthDayWrap = document.getElementById('monthDayWrap');
+  var endDateWrap = document.getElementById('endDateWrap');
+  var onceHint = document.getElementById('onceHint');
+  if (!recurrence) return;
+  function updateFields(){
+    var rec = recurrence.value;
+    var unit = customUnit ? customUnit.value : 'day';
+    var once = rec === 'once';
+    var effective = rec === 'daily' ? 'day' : (rec === 'weekly' ? 'week' : unit);
+    var showWeekdays = rec === 'weekly' || (rec === 'custom' && unit === 'week');
+    var showMonthDay = rec === 'custom' && unit === 'month';
+    intervalWrap.classList.toggle('settings-hidden', once);
+    interval.disabled = once;
+    customUnitWrap.classList.toggle('settings-hidden', rec !== 'custom');
+    weekdaysWrap.classList.toggle('settings-hidden', !showWeekdays);
+    monthDayWrap.classList.toggle('settings-hidden', !showMonthDay);
+    endDateWrap.classList.toggle('settings-hidden', once);
+    if (onceHint) onceHint.classList.toggle('settings-hidden', !once);
+    var cfg = {
+      day: {max: 365, label: 'Повторять каждые N дней', hint: 'Например, 1 — каждый день, 2 — через день. Максимум 365 дней.'},
+      week: {max: 52, label: 'Повторять каждые N недель', hint: 'Выберите дни недели ниже. Максимум 52 недели.'},
+      month: {max: 12, label: 'Повторять каждые N месяцев', hint: 'Укажите день месяца ниже. Максимум 12 месяцев.'}
+    }[effective];
+    interval.max = cfg.max;
+    intervalLabel.textContent = cfg.label;
+    intervalHint.textContent = cfg.hint;
+    if (interval.value && Number(interval.value) > cfg.max) interval.value = cfg.max;
+  }
+  recurrence.addEventListener('change', updateFields);
+  if (customUnit) customUnit.addEventListener('change', updateFields);
+  updateFields();
+  var button = document.getElementById('toggleAllTargets');
+  if (button) {
+    button.addEventListener('click', function(){
+      var boxes = Array.from(document.querySelectorAll('.target-checkbox'));
+      var allChecked = boxes.length > 0 && boxes.every(function(b){ return b.checked; });
+      boxes.forEach(function(b){ b.checked = !allChecked; });
+    });
+  }
+})();
+</script>
+{% endblock %}

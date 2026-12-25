@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Telegram Account — {{ app_name }}{% endblock %}
+{% block content %}
+<div class="app-layout">
+  <aside class="sidebar">{% set active='telegram' %}{% include "partials/nav.html" %}</aside>
+  <main class="main-area">
+    <header class="topbar">
+      <div>
+        <div class="breadcrumb">РАБОЧЕЕ ПРОСТРАНСТВО <span>/</span> TELEGRAM ACCOUNT</div>
+        <h1>Telegram Account</h1>
+        <p>Проверьте подключение бота для публикаций и официальное подключение личного Telegram-аккаунта для подтверждения личности.</p>
+      </div>
+      <div class="top-counter"><b>{{ verified_chats }}</b><small>чатов готовы к отправке</small></div>
+    </header>
+    {% include "partials/flash.html" %}
+
+    <section class="telegram-grid">
+      <article class="panel status-card">
+        <div class="status-card-top">
+          <div><span class="eyebrow">АВТОМАТИЧЕСКИЕ ПУБЛИКАЦИИ</span><h2>Бот VACANCY DESK</h2></div>
+          <span class="status-orb {{ 'ok' if bot.ok else ('warn' if not bot.configured else 'bad') }}">➤</span>
+        </div>
+        {% if bot.ok %}
+          <span class="status-pill published">На связи</span>
+          <p class="status-line" style="margin-top:9px">Telegram принял токен бота. Он публикует вакансии только в чаты, где администратор разрешил размещение, а бот является администратором с правом публикации.</p>
+          <div class="kv-list">
+            <div class="detail-row"><span>Бот</span><b>@{{ bot.username or 'username не указан' }}</b></div>
+            <div class="detail-row"><span>Имя</span><b>{{ bot.first_name or '—' }}</b></div>
+            <div class="detail-row"><span>ID бота</span><b>{{ bot.id or '—' }}</b></div>
+            <div class="detail-row"><span>Способ отправки</span><b>Telegram Bot API</b></div>
+            <div class="detail-row"><span>Чатов готово</span><b>{{ verified_chats }} из {{ nav_chat_count }}</b></div>
+          </div>
+        {% elif bot.configured %}
+          <span class="status-pill failed">Ошибка проверки</span>
+          <p class="status-line" style="margin-top:9px">{{ bot.error }}</p>
+          <div class="notice-panel warning" style="margin-top:13px"><b>Что проверить</b><p>Убедитесь, что переменная TELEGRAM_BOT_TOKEN в настройках Render содержит действующий токен бота из @BotFather. После изменения переменной Render выполнит повторный деплой.</p></div>
+        {% else %}
+          <span class="status-pill paused">Не настроен</span>
+          <p class="status-line" style="margin-top:9px">Публикации в Telegram-чаты ещё не могут отправляться. Администратору платформы нужно добавить токен бота в переменную окружения Render <b>TELEGRAM_BOT_TOKEN</b>.</p>
+          <div class="kv-list">
+            <div class="detail-row"><span>Токен бота</span><b>не задан</b></div>
+            <div class="detail-row"><span>Чатов готово</span><b>{{ verified_chats }} из {{ nav_chat_count }}</b></div>
+          </div>
+        {% endif %}
+        <div class="telegram-actions">
+          <form method="post" action="/telegram/check"><input type="hidden" name="csrf" value="{{ session.csrf_token }}"><button class="primary-button">Проверить состояние</button></form>
+          <a class="outline-button" href="/chats">Проверить права в чатах</a>
+        </div>
+        <div class="telegram-note" style="margin-top:15px">
+          <b>Как подключить публикации</b>
+          <p>Создайте бота в @BotFather и укажите его токен в переменной Render TELEGRAM_BOT_TOKEN. Добавьте бота администратором в нужные группы или каналы с правом публикации. Затем в разделе «Мои чаты» подтвердите разрешение администратора чата и нажмите «Проверить бота».</p>
+        </div>
+      </article>
+
+      <article class="panel status-card">
+        <div class="status-card-top">
+          <div><span class="eyebrow">ЛИЧНЫЙ АККАУНТ</span><h2>Telegram Login</h2></div>
+          <span class="status-orb {{ 'ok' if identity else 'warn' }}">◉</span>
+        </div>
+        {% if identity %}
+          <span class="status-pill published">Подключён</span>
+          <div class="identity-line" style="margin-top:12px">
+            <span class="telegram-avatar">{{ (identity.first_name or identity.username or 'T')[:1]|upper }}</span>
+            <div><b>{{ identity.first_name or 'Telegram-аккаунт' }}</b><small>@{{ identity.username or identity.telegram_id }}</small></div>
+          </div>
+          <div class="kv-list">
+            <div class="detail-row"><span>Telegram ID</span><b>{{ identity.telegram_id }}</b></div>
+            <div class="detail-row"><span>Имя</span><b>{{ identity.first_name or '—' }}</b></div>
+            <div class="detail-row"><span>Подключён</span><b>{{ identity.connected_at|local_time(default_timezone) }}</b></div>
+            <div class="detail-row"><span>Что подтверждает</span><b>Личность, но не право отправки сообщений</b></div>
+          </div>
+          <div class="telegram-actions">
+            {% if oidc_ready %}<a class="primary-button" href="/telegram/connect">Переподключить Telegram</a>{% endif %}
+            <form method="post" action="/telegram/disconnect" onsubmit="return confirm('Отключить Telegram-аккаунт от VACANCY DESK? Бот и чаты продолжат работать.')"><input type="hidden" name="csrf" value="{{ session.csrf_token }}"><button class="danger-button">Отключить аккаунт</button></form>
+          </div>
+          {% if not oidc_ready %}<p class="field-hint" style="margin-top:10px">Повторная авторизация временно недоступна: не настроены переменные Telegram Login на сервере.</p>{% endif %}
+        {% else %}
+          <span class="status-pill queued">Не подключён</span>
+          <p class="status-line" style="margin-top:9px">Официальный Telegram Login подтверждает ваш личный аккаунт и позволяет показать его в профиле. Он не даёт VACANCY DESK доступ к переписке и не позволяет отправлять сообщения от вашего имени.</p>
+          {% if oidc_ready %}
+          <div class="telegram-actions"><a class="primary-button" href="/telegram/connect">Подключить Telegram <span>→</span></a></div>
+          {% else %}
+          <div class="notice-panel warning" style="margin-top:13px"><b>Telegram Login ещё не настроен</b><p>Нужны переменные Render: TELEGRAM_OIDC_CLIENT_ID, TELEGRAM_OIDC_CLIENT_SECRET, PUBLIC_BASE_URL. В @BotFather укажите разрешённый redirect URL <code>https://ваш-домен/telegram/callback</code>.</p></div>
+          {% endif %}
+        {% endif %}
+        <div class="telegram-note" style="margin-top:15px">
+          <b>Проверка соединения</b>
+          <p>Кнопка «Проверить состояние» выше проверяет доступность Telegram Bot API и токен бота. Для личного аккаунта повторная авторизация выполняется кнопкой «Переподключить Telegram» через официальный вход Telegram — код входа вводится только на стороне Telegram.</p>
+        </div>
+      </article>
+    </section>
+
+    <section class="panel">
+      <div class="panel-heading"><div><span class="eyebrow">БЕЗОПАСНАЯ АЛЬТЕРНАТИВА</span><h2>Почему публикации идут через бота, а не через Telethon</h2><p>Мы осознанно не используем автоматизацию личного аккаунта для рассылки вакансий.</p></div><span class="heading-icon">◇</span></div>
+      <div class="telegram-note">
+        <p><b>Telethon</b> — клиентская библиотека Telegram для входа в личный аккаунт по номеру телефона и коду. Такая сессия фактически даёт полный доступ к аккаунту, её нужно очень надёжно шифровать, а вход требует интерактивных кодов. Массовая автоматическая отправка с личного аккаунта часто ограничивается Telegram и может нарушать его правила.</p>
+        <p><b>В VACANCY DESK:</b> официальный Telegram Login используется только для подтверждения личности и не сохраняет пароль или код входа. Публикации отправляет бот через официальный Telegram Bot API — только в чаты, где администратор разрешил публикации и бот имеет права администратора. Пароли, коды и файлы сессий личного аккаунта не запрашиваются и не хранятся.</p>
+      </div>
+    </section>
+
+    {% if identity and not bot.ok %}<div class="notice-panel warning"><b>Личный аккаунт подключён, но публикации пока недоступны</b><p>Подключение личного Telegram не даёт права отправлять сообщения. Для автоматических публикаций нужен работающий бот из раздела выше.</p></div>{% endif %}
+    <footer class="page-footer">VACANCY DESK <span>·</span> ИНТЕГРАЦИЯ TELEGRAM</footer>
+  </main>
+</div>
+{% endblock %}

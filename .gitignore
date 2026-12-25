@@ -2,4 +2,6 @@ __pycache__/
 *.py[cod]
 .venv/
 .env
+.vd-test-data/
+.pytest_cache/
 *.db

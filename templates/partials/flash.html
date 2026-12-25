@@ -1,0 +1,2 @@
+{% if request.query_params.get('msg') %}<div class="alert success flash" role="status">{{ request.query_params.get('msg') }}</div>{% endif %}
+{% if request.query_params.get('err') %}<div class="alert error flash" role="alert">{{ request.query_params.get('err') }}</div>{% endif %}

@@ -1,22 +1,138 @@
-{% extends "base.html" %}{% block content %}
-<div class="app-layout"><aside class="sidebar">{% set active='dashboard' %}{% set nav_chat_count=groups|length %}{% include "partials/nav.html" %}</aside><main class="main-area">
-<header class="topbar"><div><div class="breadcrumb">РАБОЧЕЕ ПРОСТРАНСТВО <span>/</span> ОБЗОР</div><h1>Добро пожаловать{% if user.display_name %}, {{user.display_name}}{% endif %}</h1><p>Создавай объявления и управляй запланированными публикациями.</p></div><a class="top-profile" href="/profile"><span class="user-avatar">{{(user.display_name or user.email)[:1]|upper}}</span><span><b>Аккаунт</b><small>Настройки профиля</small></span><span class="arrow">↗</span></a></header>
-{% if request.query_params.get('created') %}<div class="alert success">Кампания создана. Публикации добавлены в очередь для {{request.query_params.get('created')}} чатов.</div>{% endif %}
-<section class="stats-grid">
-<article class="stat-card"><div class="stat-head"><span>Мои чаты</span><span class="stat-icon purple">▤</span></div><strong>{{groups|length}}</strong><small>В личном списке</small></article>
-<article class="stat-card"><div class="stat-head"><span>Готовы к публикации</span><span class="stat-icon green">✓</span></div><strong>{{groups|selectattr('permission_checked')|selectattr('bot_verified')|list|length}}</strong><small>Разрешение администратора подтверждено</small></article>
-<article class="stat-card"><div class="stat-head"><span>Готовы к отправке</span><span class="stat-icon orange">◷</span></div><strong>{{posts|selectattr('status','equalto','ready')|list|length}}</strong><small>Ожидают твоего подтверждения</small></article>
-<article class="stat-card"><div class="stat-head"><span>Опубликовано</span><span class="stat-icon blue">↗</span></div><strong>{{posts|selectattr('status','equalto','published')|list|length}}</strong><small>Успешные отправки</small></article></section>
-<section class="workspace-grid"><article class="panel campaign-panel"><div class="panel-heading"><div><span class="eyebrow">НОВАЯ КАМПАНИЯ</span><h2>Создать публикацию</h2><p>Подготовь единый текст и распредели публикации по выбранным чатам с интервалом.</p></div><span class="heading-icon">✎</span></div>
-<form method="post" action="/posts" class="campaign-form"><input type="hidden" name="csrf" value="{{session.csrf_token}}"><label>Название кампании</label><input name="title" maxlength="160" placeholder="Например: Вакансия — менеджер по продажам" required><label>Текст объявления</label><textarea name="body" rows="7" maxlength="3900" placeholder="Опиши вакансию, условия, требования, оплату и способ связи..." required></textarea><div class="form-hint">Проверяй текст и правила каждого чата перед отправкой. Максимум 10 чатов в одной кампании.</div>
-<div class="target-heading"><div><b>Куда отправить?</b><small>Выбери чаты, где администратор разрешил публикации</small></div><a href="/chats">Управлять чатами ↗</a></div><div class="target-picker">{% for g in groups if g.permission_checked and g.bot_verified %}<label class="target-check"><input type="checkbox" name="group_ids" value="{{g.id}}"><span class="fake-check"></span><span class="target-name"><b>{{g.title}}</b><small>{{g.url}}</small></span><span class="ready-label">ГОТОВ</span></label>{% else %}<div class="empty-inline">Пока нет готовых чатов. В разделе «Мои чаты» подтверди согласие администратора и проверь права бота.</div>{% endfor %}</div>
-<div class="schedule-row"><div class="schedule-field"><label>Начало публикаций (время Киева)</label><input type="datetime-local" name="scheduled_at" required></div><div class="schedule-field"><label>Интервал между чатами, мин.</label><input type="number" name="interval_minutes" min="0" max="1440" value="0"></div><button class="primary-button" {% if not groups|selectattr('permission_checked')|selectattr('bot_verified')|list %}disabled{% endif %}>Запланировать <span>→</span></button></div><p class="form-hint">В назначенное время VACANCY DESK отправит публикацию через подключённого бота в выбранный чат.</p></form></article>
-<article class="panel side-panel"><div class="panel-heading compact"><div><span class="eyebrow">БЫСТРЫЙ ДОСТУП</span><h2>Управление</h2><p>Основные разделы платформы.</p></div></div>
-<a class="shortcut-card" href="/chats"><span class="shortcut-icon violet">▤</span><span><b>Мои Telegram-чаты</b><small>Добавить, импортировать и проверить права</small></span><i>↗</i></a><a class="shortcut-card" href="/profile"><span class="shortcut-icon mint">◉</span><span><b>Профиль и безопасность</b><small>Данные аккаунта и смена пароля</small></span><i>↗</i></a>
-<div class="integration-card"><div class="integration-top"><span class="telegram-logo">➤</span><span class="integration-state">BOT API</span></div><b>Telegram</b><p>VACANCY DESK планирует публикации и отправляет их через Telegram Bot API. Бот должен быть добавлен в чат и иметь право публиковать сообщения.</p><span class="integration-link">Личный аккаунт не передаёт сайту доступ к отправке</span></div></article></section>
-<section class="panel history-panel" id="drafts"><div class="panel-heading"><div><span class="eyebrow">СОХРАНЁННЫЕ ШАБЛОНЫ</span><h2>Черновики вакансий</h2><p>Сохраняй объявления, редактируй их и используй повторно.</p></div></div>
-<form method="post" action="/drafts" class="campaign-form"><input type="hidden" name="csrf" value="{{session.csrf_token}}"><label>Название шаблона</label><input name="title" maxlength="160" placeholder="Например: Менеджер по продажам" required><label>Текст объявления</label><textarea name="body" rows="4" maxlength="3900" placeholder="Текст вакансии..." required></textarea><button class="outline-button">Сохранить новый черновик</button></form>
-{% for d in drafts %}<form method="post" action="/drafts/{{d.id}}/update" class="campaign-form"><input type="hidden" name="csrf" value="{{session.csrf_token}}"><label>Название</label><input name="title" maxlength="160" value="{{d.title}}" required><label>Текст</label><textarea name="body" rows="4" maxlength="3900" required>{{d.body}}</textarea><div class="schedule-row"><button class="primary-button">Сохранить изменения</button></form><form method="post" action="/drafts/{{d.id}}/delete"><input type="hidden" name="csrf" value="{{session.csrf_token}}"><button class="remove-button">Удалить</button></form></div>{% else %}<p class="empty-inline">Пока нет черновиков. Сохрани первый шаблон выше.</p>{% endfor %}
-</section><section class="panel history-panel" id="schedule"><div class="panel-heading history-heading"><div><span class="eyebrow">АКТИВНОСТЬ</span><h2>Расписание и история</h2><p>Каждая строка — отправка в отдельный выбранный чат.</p></div><span class="history-total">{{posts|length}} записей</span></div>
-<div class="table-wrap"><table class="history-table"><thead><tr><th>КАМПАНИЯ</th><th>ЧАТ</th><th>ДАТА И ВРЕМЯ</th><th>СТАТУС</th><th></th></tr></thead><tbody>{% for p in posts %}<tr><td><b>{{p.title}}</b><small>{{p.body[:90]}}</small></td><td><span class="chat-name">Чат #{{p.group_id}}</span></td><td>{{p.scheduled_at|kyiv_time}}</td><td><span class="status-pill {{p.status}}">{% if p.status=='queued' %}Запланировано{% elif p.status=='ready' %}Готово к отправке{% elif p.status=='sending' %}Отправляется{% elif p.status=='published' %}Опубликовано{% elif p.status=='failed' %}Ошибка{% else %}Отменено{% endif %}</span>{% if p.result %}<small class="result-note">{{p.result}}</small>{% endif %}</td><td>{% if p.status=='ready' %}{% set target_group=groups|selectattr('id','equalto',p.group_id)|first %}<a class="text-action" href="{{target_group.url}}" target="_blank" rel="noopener">Открыть чат</a> <button type="button" class="text-action" data-copy="{{p.body}}" onclick="navigator.clipboard.writeText(this.dataset.copy).then(()=>{this.textContent='Скопировано'})">Скопировать текст</button><form method="post" action="/posts/{{p.id}}/mark-sent" style="display:inline"><input type="hidden" name="csrf" value="{{session.csrf_token}}"><button class="text-action">Отметить отправленным</button></form>{% elif p.status=='queued' %}<form method="post" action="/posts/{{p.id}}/cancel"><input type="hidden" name="csrf" value="{{session.csrf_token}}"><button class="text-action">Отменить</button></form>{% endif %}</td></tr>{% else %}<tr><td colspan="5" class="empty-table">Пока нет публикаций. Создай первую кампанию выше.</td></tr>{% endfor %}</tbody></table></div></section>
-<div class="notice-panel"><b>Как работает отправка</b><p>Автоматическая отправка выполняется только через Telegram Bot API от имени бота, добавленного в выбранный чат с необходимыми правами. Личный аккаунт используется отдельно для подтверждения личности и не применяется для массовой отправки. Для каждого чата требуется подтверждённое разрешение администратора.</p></div><footer class="page-footer">VACANCY DESK <span>·</span> ТВОЁ РАБОЧЕЕ ПРОСТРАНСТВО</footer></main></div>{% endblock %}
+{% extends "base.html" %}
+{% block title %}Обзор — {{ app_name }}{% endblock %}
+{% block content %}
+<div class="app-layout">
+  <aside class="sidebar">{% set active='dashboard' %}{% include "partials/nav.html" %}</aside>
+  <main class="main-area">
+    <header class="topbar">
+      <div>
+        <div class="breadcrumb">РАБОЧЕЕ ПРОСТРАНСТВО <span>/</span> ОБЗОР</div>
+        <h1>Добро пожаловать{% if user.display_name %}, {{ user.display_name }}{% endif %}</h1>
+        <p>Управляйте вакансиями, чатами и автоматическими публикациями в одном месте.</p>
+      </div>
+      <div class="topbar-actions">
+        <a class="outline-button large" href="/schedule">Мои расписания</a>
+        <a class="primary-button large" href="/vacancies/new">＋ Новая вакансия</a>
+      </div>
+    </header>
+    {% include "partials/flash.html" %}
+
+    {% if ready_chats == 0 %}
+    <div class="notice-panel warning">
+      <b>Автопубликация ещё не готова</b>
+      <p>Добавьте Telegram-чат в раздел «Мои чаты», подтвердите разрешение его администратора и проверьте права бота. Публикация выполняется только в чаты, которые прошли эти проверки. <a class="text-link" href="/chats">Перейти к чатам →</a></p>
+    </div>
+    {% endif %}
+
+    <section class="stats-grid" style="margin-top:15px">
+      <a class="stat-card" href="/chats">
+        <div class="stat-head"><span>Чаты готовы к публикации</span><span class="stat-icon green">✓</span></div>
+        <strong>{{ ready_chats }}<span style="font-size:13px;color:#98a3b4;font-weight:600"> / {{ total_chats }}</span></strong>
+        <small>Разрешение администратора и права бота подтверждены</small>
+      </a>
+      <a class="stat-card" href="/schedule">
+        <div class="stat-head"><span>Активные расписания</span><span class="stat-icon purple">◷</span></div>
+        <strong>{{ active_schedules }}</strong>
+        <small>Отправляют публикации автоматически по графику</small>
+      </a>
+      <a class="stat-card" href="/history?status=published">
+        <div class="stat-head"><span>Опубликовано</span><span class="stat-icon blue">↗</span></div>
+        <strong>{{ published_total }}</strong>
+        <small>Успешные автоматические отправки за всё время</small>
+      </a>
+      <a class="stat-card" href="/history">
+        <div class="stat-head"><span>Вакансии и шаблоны</span><span class="stat-icon orange">✎</span></div>
+        <strong>{{ vacancies_total }}<span style="font-size:13px;color:#98a3b4;font-weight:600"> / {{ templates_total }}</span></strong>
+        <small>Сохранённые вакансии и текстовые шаблоны</small>
+      </a>
+    </section>
+
+    <section class="workspace-grid">
+      <article class="panel">
+        <div class="panel-heading">
+          <div><span class="eyebrow">ЛЕНТА ПУБЛИКАЦИЙ</span><h2>Ближайшие публикации</h2><p>Ближайшие запуски активных расписаний. Время указано в часовом поясе расписания.</p></div>
+          <a class="outline-button" href="/schedule">Все расписания</a>
+        </div>
+        {% if upcoming_views %}
+        <div class="upcoming-list">
+          {% for item in upcoming_views %}{% set sc = item.schedule %}
+          <a class="upcoming-row" href="/schedule">
+            <div>
+              <b>{{ item.vacancy.title if item.vacancy else 'Вакансия удалена' }}</b>
+              <small>{{ describe_recurrence(sc) }}</small>
+              <small>Чатов в рассылке: {{ item.targets|length }}</small>
+            </div>
+            <div class="upcoming-date">
+              <b>{{ sc.next_run_at|local_time(sc.timezone) }}</b>
+              <small>{{ sc.timezone }}</small>
+            </div>
+          </a>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-state">
+          <span>◷</span>
+          <b>Рассылок пока нет</b>
+          <p>Создайте вакансию, затем выберите один или несколько готовых чатов и задайте дату, время и повторение. Публикацию отправит бот VACANCY DESK.</p>
+          {% if vacancies_total > 0 %}<a class="primary-button" href="/vacancies">Выбрать вакансию для расписания <span>→</span></a>{% else %}<a class="primary-button" href="/vacancies/new">Создать первую вакансию <span>→</span></a>{% endif %}
+        </div>
+        {% endif %}
+      </article>
+
+      <aside class="panel side-panel">
+        <div class="panel-heading compact"><div><span class="eyebrow">БЫСТРЫЙ СТАРТ</span><h2>Что дальше?</h2><p>Основные разделы платформы.</p></div></div>
+        <div class="quick-grid">
+          <a class="shortcut-card" href="/vacancies/new"><span class="shortcut-icon violet">✎</span><span><b>Новая вакансия</b><small>Создать и сохранить черновик</small></span></a>
+          <a class="shortcut-card" href="/vacancies"><span class="shortcut-icon purple">▦</span><span><b>Мои вакансии</b><small>{{ vacancies_total }} сохранено</small></span></a>
+          <a class="shortcut-card" href="/chats"><span class="shortcut-icon mint">▤</span><span><b>Telegram-чаты</b><small>{{ ready_chats }} готовы к публикации</small></span></a>
+          <a class="shortcut-card" href="/templates"><span class="shortcut-icon blue">◇</span><span><b>Шаблоны</b><small>{{ templates_total }} текстов для повторного использования</small></span></a>
+        </div>
+        <div class="integration-card">
+          <div class="integration-top"><span class="telegram-logo">➤</span><span class="integration-state">BOT API · AUTO</span></div>
+          <b>Автоматическая публикация</b>
+          <p>VACANCY DESK отправляет сообщения через Telegram Bot API в назначенное время. Бот должен быть администратором чата с правом публикации, а администратор чата — разрешить размещение вакансий.</p>
+          <a class="integration-link" href="/telegram">Настроить Telegram-аккаунт →</a>
+        </div>
+      </aside>
+    </section>
+
+    <section class="panel history-panel">
+      <div class="panel-heading history-heading">
+        <div><span class="eyebrow">ПОСЛЕДНИЕ ОТПРАВКИ</span><h2>История публикаций</h2><p>Результат каждой автоматической отправки в отдельный чат.</p></div>
+        <a class="outline-button" href="/history">Вся история →</a>
+      </div>
+      <div class="table-wrap">
+        <table class="history-table">
+          <thead><tr><th>ВАКАНСИЯ</th><th>ЧАТ</th><th>ВРЕМЯ</th><th>СТАТУС</th></tr></thead>
+          <tbody>
+          {% for row in recent_rows %}{% set p = row.post %}
+            <tr>
+              <td><b>{{ p.title }}</b><small>{{ row.plain[:120] }}{% if row.plain|length > 120 %}…{% endif %}</small></td>
+              <td><span class="chat-name">{{ row.chat_title }}</span></td>
+              <td>{{ p.scheduled_at|local_time(p.timezone) }}<small>{{ p.timezone }}</small></td>
+              <td><span class="status-pill {{ p.status }}">{{ job_status_label(p.status) }}</span>{% if p.result %}<small class="result-note">{{ p.result[:130] }}</small>{% endif %}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="4" class="empty-table">Публикаций пока нет. Создайте вакансию и запланируйте её публикацию в готовые чаты.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    {% if unread %}
+    <section class="panel history-panel" id="notifications">
+      <div class="panel-heading">
+        <div><span class="eyebrow">УВЕДОМЛЕНИЯ</span><h2>Что требует внимания</h2></div>
+        <form method="post" action="/notifications/read"><input type="hidden" name="csrf" value="{{ session.csrf_token }}"><button class="outline-button">Отметить прочитанными</button></form>
+      </div>
+      <div class="notifications-list">
+        {% for note in unread %}<a class="notification-item" href="{{ note.target }}"><span class="notification-dot"></span><span>{{ note.message }}</span></a>{% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    <footer class="page-footer">VACANCY DESK <span>·</span> ВАШЕ РАБОЧЕЕ ПРОСТРАНСТВО</footer>
+  </main>
+</div>
+{% endblock %}

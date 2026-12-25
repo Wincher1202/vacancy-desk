@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% block title %}{{ heading }} — {{ app_name }}{% endblock %}
+{% block content %}
+<div class="app-layout">
+  <aside class="sidebar">{% set active='vacancies' %}{% include "partials/nav.html" %}</aside>
+  <main class="main-area">
+    <header class="topbar">
+      <div>
+        <div class="breadcrumb"><a href="/vacancies">ВАКАНСИИ</a> <span>/</span> {% if vacancy %}РЕДАКТИРОВАНИЕ{% else %}НОВАЯ{% endif %}</div>
+        <h1>{{ heading }}</h1>
+        <p>Заполните поля — VACANCY DESK соберёт из них аккуратный текст для Telegram. Черновик сохраняется сразу.</p>
+      </div>
+      <div class="topbar-actions">{% if vacancy %}<a class="outline-button large" href="/vacancies/{{ vacancy.id }}">Предпросмотр</a>{% endif %}</div>
+    </header>
+    {% include "partials/flash.html" %}
+
+    <form method="post" action="{% if vacancy %}/vacancies/{{ vacancy.id }}{% else %}/vacancies{% endif %}" id="vacancyForm">
+      <input type="hidden" name="csrf" value="{{ session.csrf_token }}">
+      <div class="detail-grid">
+        <section class="panel">
+          <div class="panel-heading"><div><span class="eyebrow">КОНТЕНТ ВАКАНСИИ</span><h2>Основная информация</h2><p>Название обязательно. Остальные поля можно заполнить позже.</p></div><span class="heading-icon">✎</span></div>
+          <div class="form-fields">
+            <div class="field">
+              <label for="title">Название вакансии *</label>
+              <input id="title" name="title" type="text" maxlength="160" required value="{{ vacancy.title if vacancy else '' }}" placeholder="Например: Менеджер по продажам">
+            </div>
+            <div class="field">
+              <label for="description">Описание</label>
+              <div class="editor-toolbar" aria-label="Форматирование описания">
+                <button type="button" class="format-button" data-tag="b" title="Жирный текст"><b>B</b></button>
+                <button type="button" class="format-button" data-tag="i" title="Курсив"><i>I</i></button>
+                <button type="button" class="format-button" data-tag="u" title="Подчёркнутый"><u>U</u></button>
+                <button type="button" class="format-button" data-tag="s" title="Зачёркнутый"><s>S</s></button>
+                <button type="button" class="format-button" data-tag="code" title="Моноширинный текст">&lt;/&gt;</button>
+                <button type="button" class="format-button" data-tag="blockquote" title="Цитата">❝</button>
+                <button type="button" class="format-button" id="insertLink" title="Вставить ссылку">🔗</button>
+                <span class="format-separator"></span>
+                <button type="button" class="emoji-button" data-emoji="🚀" title="Добавить эмодзи">🚀</button>
+                <button type="button" class="emoji-button" data-emoji="🔥" title="Добавить эмодзи">🔥</button>
+                <button type="button" class="emoji-button" data-emoji="💰" title="Добавить эмодзи">💰</button>
+                <button type="button" class="emoji-button" data-emoji="📍" title="Добавить эмодзи">📍</button>
+                <button type="button" class="emoji-button" data-emoji="✅" title="Добавить эмодзи">✅</button>
+                <button type="button" class="emoji-button" data-emoji="📞" title="Добавить эмодзи">📞</button>
+              </div>
+              <textarea id="description" name="description" rows="6" maxlength="12000" placeholder="Расскажите о вакансии, обязанностях и условиях...">{{ vacancy.description if vacancy else '' }}</textarea>
+              <small>Поддерживается форматирование Telegram HTML: &lt;b&gt;, &lt;i&gt;, &lt;u&gt;, &lt;s&gt;, &lt;code&gt;, &lt;blockquote&gt;, &lt;a href="..."&gt;. Кнопки панели вставляют теги в активное поле.</small>
+              <div class="template-insert">
+                <label for="templateSelect" class="small"><b>Шаблон:</b></label>
+                <select id="templateSelect">
+                  <option value="">— выберите сохранённый шаблон —</option>
+                  {% for t in templates %}<option value="{{ t.id }}" data-body="{{ t.body }}">{{ t.title }}</option>{% endfor %}
+                </select>
+                <button type="button" class="outline-button" id="insertTemplate">Добавить в описание</button>
+                <a class="text-link small" href="/templates">Управлять шаблонами</a>
+              </div>
+            </div>
+            <div class="form-grid three">
+              <div class="field"><label for="salary">Зарплата</label><input id="salary" name="salary" type="text" maxlength="160" value="{{ vacancy.salary if vacancy else '' }}" placeholder="Например: от 80 000 ₽"></div>
+              <div class="field"><label for="work_schedule">График</label><input id="work_schedule" name="work_schedule" type="text" maxlength="200" value="{{ vacancy.work_schedule if vacancy else '' }}" placeholder="5/2, удалённо"></div>
+              <div class="field"><label for="city">Город</label><input id="city" name="city" type="text" maxlength="160" value="{{ vacancy.city if vacancy else '' }}" placeholder="Москва"></div>
+            </div>
+            <div class="field">
+              <label for="requirements">Требования</label>
+              <textarea id="requirements" name="requirements" rows="4" maxlength="12000" placeholder="Опыт работы, навыки, образование...">{{ vacancy.requirements if vacancy else '' }}</textarea>
+            </div>
+            <div class="form-grid">
+              <div class="field"><label for="contacts">Контакты</label><input id="contacts" name="contacts" type="text" maxlength="300" value="{{ vacancy.contacts if vacancy else '' }}" placeholder="@hr_manager или +7 999 000-00-00"></div>
+              <div class="field"><label for="link">Ссылка</label><input id="link" name="link" type="text" maxlength="500" value="{{ vacancy.link if vacancy else '' }}" placeholder="https://example.com/vacancy"></div>
+            </div>
+            <div class="field">
+              <label for="extra">Дополнительная информация</label>
+              <textarea id="extra" name="extra" rows="3" maxlength="12000" placeholder="Бонусы, условия оформления, ссылка на чат и любые другие детали...">{{ vacancy.extra if vacancy else '' }}</textarea>
+              <small>Итоговый текст должен умещаться в {{ max_message_chars }} символов — проверка выполняется при сохранении. Пустые поля не попадут в публикацию.</small>
+            </div>
+            <div class="form-actions">
+              <button class="primary-button large">{% if vacancy %}Сохранить изменения{% else %}Сохранить черновик{% endif %} <span>→</span></button>
+              {% if vacancy %}<a class="outline-button large" href="/vacancies/{{ vacancy.id }}">Открыть предпросмотр</a>{% else %}<a class="outline-button large" href="/vacancies">Отмена</a>{% endif %}
+            </div>
+          </div>
+        </section>
+
+        <aside>
+          <section class="panel">
+            <div class="panel-heading"><div><span class="eyebrow">КАК ЭТО РАБОТАЕТ</span><h2>Подсказка</h2></div></div>
+            <ul class="steps-list">
+              <li><span class="step-number">1</span><span>Заполните поля и сохраните вакансию. Она появится в списке «Вакансии».</span></li>
+              <li><span class="step-number">2</span><span>На странице вакансии проверьте предварительный просмотр и при необходимости добавьте варианты текста для разных чатов.</span></li>
+              <li><span class="step-number">3</span><span>Нажмите «Запланировать публикацию», выберите готовые чаты, дату, время и повторение.</span></li>
+            </ul>
+          </section>
+          {% if vacancy %}
+          <section class="panel">
+            <div class="panel-heading"><div><span class="eyebrow">ТЕКСТ</span><h2>Варианты для чатов</h2><p>Основной текст собирается автоматически из полей. Варианты создаются на странице вакансии.</p></div></div>
+            <a class="outline-button large" style="width:100%" href="/vacancies/{{ vacancy.id }}#variants">Перейти к вариантам текста →</a>
+          </section>
+          {% endif %}
+        </aside>
+      </div>
+    </form>
+    <footer class="page-footer">VACANCY DESK <span>·</span> РЕДАКТОР ВАКАНСИИ</footer>
+  </main>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  var desc = document.getElementById('description');
+  var active = desc;
+  document.querySelectorAll('#vacancyForm textarea').forEach(function(el){
+    el.addEventListener('focusin', function(){ active = el; });
+  });
+  function surround(open, close){
+    if (!active) return;
+    var start = active.selectionStart, end = active.selectionEnd;
+    var selected = active.value.slice(start, end) || 'текст';
+    active.setRangeText(open + selected + close, start, end, 'end');
+    active.focus();
+    active.dispatchEvent(new Event('input'));
+  }
+  document.querySelectorAll('.format-button[data-tag]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var tag = btn.getAttribute('data-tag');
+      surround('<' + tag + '>', '</' + tag + '>');
+    });
+  });
+  document.querySelectorAll('.emoji-button').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      if (!active) return;
+      var start = active.selectionStart, end = active.selectionEnd;
+      active.setRangeText(btn.getAttribute('data-emoji'), start, end, 'end');
+      active.focus();
+      active.dispatchEvent(new Event('input'));
+    });
+  });
+  var linkButton = document.getElementById('insertLink');
+  if (linkButton) {
+    linkButton.addEventListener('click', function(){
+      if (!active) return;
+      var url = window.prompt('Введите ссылку (https://... или tg://...):', 'https://');
+      if (!url) return;
+      url = url.trim();
+      if (!/^(https?:|tg:|mailto:)/i.test(url)) url = 'https://' + url;
+      var start = active.selectionStart, end = active.selectionEnd;
+      var label = active.value.slice(start, end) || url;
+      active.setRangeText('<a href="' + url.replace(/"/g, '&quot;') + '">' + label + '</a>', start, end, 'end');
+      active.focus();
+    });
+  }
+  var insertTemplate = document.getElementById('insertTemplate');
+  if (insertTemplate) {
+    insertTemplate.addEventListener('click', function(){
+      var select = document.getElementById('templateSelect');
+      var option = select.options[select.selectedIndex];
+      var body = option ? option.getAttribute('data-body') : '';
+      if (!body) return;
+      var current = desc.value.replace(/\s+$/, '');
+      desc.value = current ? current + '\n\n' + body : body;
+      desc.focus();
+      desc.scrollIntoView({block:'center', behavior:'smooth'});
+    });
+  }
+})();
+</script>
+{% endblock %}

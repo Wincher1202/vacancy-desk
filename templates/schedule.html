@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Расписания — {{ app_name }}{% endblock %}
+{% block content %}
+<div class="app-layout">
+  <aside class="sidebar">{% set active='schedule' %}{% include "partials/nav.html" %}</aside>
+  <main class="main-area">
+    <header class="topbar">
+      <div>
+        <div class="breadcrumb">РАБОЧЕЕ ПРОСТРАНСТВО <span>/</span> РАСПИСАНИЕ</div>
+        <h1>Расписания публикаций</h1>
+        <p>Автоматические отправки вакансий в выбранные чаты: однократно, ежедневно, еженедельно или по своему графику.</p>
+      </div>
+      <div class="topbar-actions"><a class="outline-button large" href="/history">История отправок</a><a class="primary-button large" href="/vacancies">Создать из вакансии <span>→</span></a></div>
+    </header>
+    {% include "partials/flash.html" %}
+
+    <div class="schedule-tabs">
+      <a class="schedule-tab {{ 'active' if status_filter == 'all' else '' }}" href="/schedule">Все <b>{{ total }}</b></a>
+      {% for key in ['active', 'paused', 'completed', 'cancelled'] %}
+      <a class="schedule-tab {{ 'active' if status_filter == key else '' }}" href="/schedule?status={{ key }}">{{ schedule_status_label(key) }} <b>{{ counts.get(key, 0) }}</b></a>
+      {% endfor %}
+    </div>
+
+    {% if views %}
+      {% for item in views %}{% set sc = item.schedule %}
+      <article class="panel schedule-card">
+        <div class="schedule-head">
+          <div>
+            <div class="schedule-head-meta">
+              <span class="status-pill {{ sc.status }}">{{ schedule_status_label(sc.status) }}</span>
+              <span class="chip">{{ sc.timezone }}</span>
+              {% if item.vacancy %}<span class="chip">✎ {{ item.vacancy.title[:55] }}{% if item.vacancy.title|length > 55 %}…{% endif %}</span>{% endif %}
+            </div>
+            <h3 style="margin-top:8px">{% if item.vacancy %}<a href="/vacancies/{{ item.vacancy.id }}">{{ item.vacancy.title }}</a>{% else %}Вакансия удалена{% endif %}</h3>
+            <div class="schedule-facts">
+              <span><b>График:</b> {{ describe_recurrence(sc) }}</span>
+              {% if sc.status == 'active' and sc.next_run_at %}<span><b>Следующая публикация:</b> {{ sc.next_run_at|local_time(sc.timezone) }}</span>{% elif sc.status == 'paused' %}<span><b>Автозапуск остановлен</b> до возобновления</span>{% elif sc.last_run_at %}<span><b>Последний запуск:</b> {{ sc.last_run_at|local_time(sc.timezone) }}</span>{% endif %}
+            </div>
+          </div>
+        </div>
+        <div class="schedule-targets">
+          {% for t in item.targets %}
+          <span class="target-chip">{% if t.group %}{{ t.group.title }}{% else %}Чат удалён{% endif %}<span>· {{ t.variant.name if t.variant else 'Основной текст' }}</span></span>
+          {% else %}<span class="target-chip">Нет получателей</span>{% endfor %}
+        </div>
+        <div class="schedule-actions">
+          {% if sc.status in ('active', 'paused') %}<a class="outline-button" href="/schedule/{{ sc.id }}/edit">Изменить время и график</a>{% endif %}
+          {% if sc.status == 'active' %}
+          <form method="post" action="/schedule/{{ sc.id }}/pause"><input type="hidden" name="csrf" value="{{ session.csrf_token }}"><button class="outline-button">Ⅱ Приостановить</button></form>
+          {% elif sc.status == 'paused' %}
+          <form method="post" action="/schedule/{{ sc.id }}/resume"><input type="hidden" name="csrf" value="{{ session.csrf_token }}"><button class="primary-button">▶ Возобновить</button></form>
+          {% endif %}
+          {% if sc.status in ('active', 'paused') %}
+          <form method="post" action="/schedule/{{ sc.id }}/cancel" onsubmit="return confirm('Отменить расписание и все ещё не отправленные публикации по нему?')"><input type="hidden" name="csrf" value="{{ session.csrf_token }}"><button class="danger-button">Отменить расписание</button></form>
+          {% endif %}
+          {% if sc.status in ('completed', 'cancelled') %}
+          <form method="post" action="/schedule/{{ sc.id }}/delete" onsubmit="return confirm('Удалить расписание из списка? История отправок сохранится.')"><input type="hidden" name="csrf" value="{{ session.csrf_token }}"><button class="danger-button">Удалить из списка</button></form>
+          {% endif %}
+          {% if sc.status == 'completed' and item.vacancy %}<a class="outline-button" href="/schedule/new?vacancy_id={{ item.vacancy.id }}">Создать новое расписание</a>{% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    {% elif total > 0 %}
+      <section class="panel"><div class="empty-state"><span>◷</span><b>В этом статусе расписаний нет</b><p>Попробуйте выбрать другой фильтр.</p><a class="primary-button" href="/schedule">Показать все расписания</a></div></section>
+    {% else %}
+      <section class="panel">
+        <div class="empty-state">
+          <span>◷</span>
+          <b>Расписаний пока нет</b>
+          <p>Откройте вакансию, нажмите «Запланировать публикацию», выберите один или несколько готовых чатов и укажите дату, время и повторение. Планировщик отправит сообщения автоматически через бота.</p>
+          <a class="primary-button" href="/vacancies">Выбрать вакансию <span>→</span></a>
+        </div>
+      </section>
+    {% endif %}
+
+    <div class="notice-panel warning">
+      <b>Как работает автоматическая отправка</b>
+      <p>Расписания выполняет фоновый планировщик внутри VACANCY DESK: он отправляет сообщения через Telegram Bot API без ручного подтверждения, пока сервис запущен. На бесплатном тарифе Render веб-сервис засыпает после периода без входящего трафика. Чтобы публикации отправлялись вовремя, настройте периодический внешний вызов защищённого адреса <code>POST /internal/tick</code> с заголовком <code>X-Scheduler-Secret</code> (переменная <code>SCHEDULER_SECRET</code> в Render) — например, через внешний планировщик или GitHub Actions. Подробности — в README проекта.</p>
+    </div>
+    <footer class="page-footer">VACANCY DESK <span>·</span> АВТОМАТИЗАЦИЯ ПУБЛИКАЦИЙ</footer>
+  </main>
+</div>
+{% endblock %}
