@@ -512,9 +512,18 @@ def settings():
 
 def dispatch_one(log_id):
     with flask_app.app_context():
+        # Atomically claim the queued row. If another scheduler instance already
+        # claimed it, rowcount is zero and this process must not send it.
+        claimed = Delivery.query.filter_by(id=log_id, status="queued").update(
+            {"status": "in_progress", "started_at": datetime.now(timezone.utc)},
+            synchronize_session=False,
+        )
+        DB.session.commit()
+        if not claimed:
+            return
         log=DB.session.get(Delivery,log_id)
-        if not log or log.status!="queued":return
-        log.status="in_progress";log.started_at=datetime.now(timezone.utc);DB.session.commit()
+        if not log:
+            return
         s=DB.session.get(Schedule,log.schedule_id);c=DB.session.get(Chat,log.chat_id);m=DB.session.get(Message,log.message_id)
         try:
             if not s or (s.status!="active" and not (s.status=="completed" and s.interval_seconds==0)) or not c or c.access!="can_post" or not m:raise RuntimeError("Расписание или право публикации недоступно")
@@ -529,7 +538,7 @@ def dispatch_one(log_id):
         except Exception as e:
             log.status="unknown" if any(x in str(e).lower() for x in ("timeout","connection")) else "failed";log.error=str(e)[:900]
         finally:
-            DB.session.commit();sleep(max(15,flask_app.config["DISPATCH_SPACING_SECONDS"]))
+            DB.session.commit()
 
 if __name__ == "__main__":
     flask_app.run(host="0.0.0.0",port=int(os.getenv("PORT","5000")))
