@@ -19,11 +19,6 @@ services:
         fromDatabase:
           name: vacancy-desk-db-7tpz
           property: connectionString
-      - key: REDIS_URL
-        fromService:
-          type: keyvalue
-          name: vacancy-desk-queue
-          property: connectionString
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PASSWORD
@@ -34,52 +29,6 @@ services:
         sync: false
       - key: COOKIE_SECURE
         value: "true"
-
-  - type: worker
-    name: vacancy-desk-worker
-    runtime: python
-    plan: starter
-    region: oregon
-    buildCommand: pip install -r requirements.txt
-    startCommand: python worker.py
-    autoDeploy: true
-    envVars:
-      - key: SECRET_KEY
-        fromService:
-          type: web
-          name: vacancy-desk-7tpz
-          envVarKey: SECRET_KEY
-      - key: SESSION_ENCRYPT_KEY
-        fromService:
-          type: web
-          name: vacancy-desk-7tpz
-          envVarKey: SESSION_ENCRYPT_KEY
-      - key: DATABASE_URL
-        fromDatabase:
-          name: vacancy-desk-db-7tpz
-          property: connectionString
-      - key: REDIS_URL
-        fromService:
-          type: keyvalue
-          name: vacancy-desk-queue
-          property: connectionString
-      - key: TELEGRAM_API_ID
-        fromService:
-          type: web
-          name: vacancy-desk-7tpz
-          envVarKey: TELEGRAM_API_ID
-      - key: TELEGRAM_API_HASH
-        fromService:
-          type: web
-          name: vacancy-desk-7tpz
-          envVarKey: TELEGRAM_API_HASH
-
-  - type: keyvalue
-    name: vacancy-desk-queue
-    plan: free
-    region: oregon
-    ipAllowList: []
-    maxmemoryPolicy: noeviction
 
 databases:
   - name: vacancy-desk-db-7tpz
