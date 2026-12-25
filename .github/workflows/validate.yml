@@ -45,6 +45,9 @@ jobs:
               user = app.User.query.filter_by(email="owner@example.test").first()
               assert user is not None, "CI owner row was not created"
               assert user.check_password("ci-test-password-123"), "CI password hash does not validate"
+              connection = app.Connection(user_id=user.id, phone_masked="+380••••00", session_encrypted="ci-placeholder", status="connected")
+              app.DB.session.add(connection)
+              app.DB.session.commit()
               user_id = str(user.id)
           login = client.post("/login", data={"email": "owner@example.test", "password": "ci-test-password-123"}, follow_redirects=False)
           print("Login response:", login.status_code, "redirect:", login.headers.get("Location"))
