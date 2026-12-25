@@ -529,7 +529,7 @@ def dispatch_one(log_id):
         except Exception as e:
             log.status="unknown" if any(x in str(e).lower() for x in ("timeout","connection")) else "failed";log.error=str(e)[:900]
         finally:
-            DB.session.commit();sleep(max(0,flask_app.config["DISPATCH_SPACING_SECONDS"]))
+            DB.session.commit();sleep(max(15,flask_app.config["DISPATCH_SPACING_SECONDS"]))
 
 if __name__ == "__main__":
     flask_app.run(host="0.0.0.0",port=int(os.getenv("PORT","5000")))
