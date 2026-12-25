@@ -468,6 +468,19 @@ def schedules():
                 interval=interval_minutes*60
                 raw_start=request.form.get("start_"+str(cid),"").strip()
                 start=local_utc(raw_start) if raw_start else now
+
+                # A new campaign for a chat replaces its previous active
+                # campaign. Otherwise an old 1-minute schedule would continue
+                # running alongside the newly-created 5-minute schedule.
+                previous = (
+                    Schedule.query.join(ScheduleChat, ScheduleChat.schedule_id == Schedule.id)
+                    .filter(ScheduleChat.chat_id == cid, Schedule.status == "active")
+                    .all()
+                )
+                for old_schedule in previous:
+                    old_schedule.status = "paused"
+                    old_schedule.paused_reason = "Заменено новым расписанием для этого чата"
+
                 m=Message(user_id=current_user.id,title="Автопубликация",body=body,parse_mode=request.form.get("parse_mode","html"))
                 DB.session.add(m)
                 DB.session.flush()
