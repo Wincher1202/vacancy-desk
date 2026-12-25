@@ -2,9 +2,9 @@ name: Keep Render service awake
 
 on:
   schedule:
-    # Render Free sleeps after 15 minutes without inbound traffic.
-    # GitHub's scheduler can be delayed, so this is best-effort only.
-    - cron: "*/10 * * * *"
+    # Render Free can sleep after 15 minutes without external traffic.
+    # Five-minute pings reduce the chance of the in-process scheduler being suspended.
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -19,12 +19,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Ping Render health endpoint
+      - name: Wake and verify Render health endpoint
         run: |
           curl --fail --silent --show-error \
             --connect-timeout 15 \
             --max-time 120 \
-            --retry 2 \
+            --retry 3 \
             --retry-delay 5 \
             --retry-all-errors \
             "https://vacancy-desk-7tpz.onrender.com/health"
