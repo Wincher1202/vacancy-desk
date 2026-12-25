@@ -1,0 +1,49 @@
+name: VACANCY DESK validation
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    env:
+      SECRET_KEY: ci-test-secret
+      SESSION_ENCRYPT_KEY: ci-test-encryption-key
+      ADMIN_EMAIL: owner@example.test
+      ADMIN_PASSWORD: ci-test-password-123
+      DATABASE_URL: sqlite:////tmp/vacancy-desk-ci.db
+      REDIS_URL: redis://localhost:6379/0
+      TELEGRAM_API_ID: "12345"
+      TELEGRAM_API_HASH: ci-placeholder-hash
+      COOKIE_SECURE: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Compile Python modules
+        run: python -m py_compile app.py worker.py _vd2_impl.py _vd2_worker_impl.py vd_features.py
+      - name: Smoke-test Flask routes
+        run: |
+          python - <<'PY'
+          import app
+          flask = app.flask_app
+          flask.config.update(TESTING=True, WTF_CSRF_ENABLED=False)
+          paths = {rule.rule for rule in flask.url_map.iter_rules()}
+          assert "/send" in paths, "send page route missing"
+          assert "/chats" in paths, "chats page route missing"
+          assert "/schedules" in paths, "schedules page route missing"
+          client = flask.test_client()
+          assert client.get("/health").status_code == 200
+          login = client.post("/login", data={"email": "owner@example.test", "password": "ci-test-password-123"}, follow_redirects=True)
+          assert login.status_code == 200
+          assert client.get("/send").status_code == 200
+          assert client.get("/schedules").status_code == 200
+          print("Routes and authenticated pages OK")
+          PY
