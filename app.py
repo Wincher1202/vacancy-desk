@@ -48,5 +48,5 @@ if not os.path.isfile(os.path.join(os.path.dirname(__file__), "_vd2_impl.py")):
 
 from _vd2_impl import *
 
-# Register the chat-import page, Telegram folder sync and login recovery.
+# Register permission-aware chat sync, publishing checks and owner login recovery.
 import vd_features  # noqa: F401
