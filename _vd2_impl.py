@@ -1,0 +1,386 @@
+import os, asyncio, hashlib, logging
+from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
+from base64 import urlsafe_b64encode
+from hashlib import sha256
+from threading import Thread
+from time import sleep
+from flask import Flask, request, redirect, url_for, flash, render_template_string, abort
+from sqlalchemy import text
+from flask_sqlalchemy import SQLAlchemy
+from flask_login import LoginManager, UserMixin, login_user, logout_user, login_required, current_user
+from flask_wtf.csrf import CSRFProtect
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from werkzeug.security import generate_password_hash, check_password_hash
+from cryptography.fernet import Fernet, InvalidToken
+from telethon import TelegramClient
+from telethon.sessions import StringSession
+from telethon.errors import SessionPasswordNeededError, FloodWaitError
+from telethon.tl.types import Channel, Chat as TgChat
+from redis import Redis
+from rq import Queue
+
+logging.basicConfig(level=logging.INFO)
+TZ = ZoneInfo("Europe/Kyiv")
+DB = SQLAlchemy()
+LOGIN = LoginManager()
+CSRF = CSRFProtect()
+LIMITER = Limiter(key_func=get_remote_address, default_limits=[])
+PENDING = {}
+
+class User(UserMixin, DB.Model):
+    __tablename__ = "vd2_users"
+    id = DB.Column(DB.Integer, primary_key=True)
+    email = DB.Column(DB.String(255), unique=True, nullable=False)
+    password_hash = DB.Column(DB.String(255), nullable=False)
+    created_at = DB.Column(DB.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    last_login_at = DB.Column(DB.DateTime(timezone=True))
+    def set_password(self, value): self.password_hash = generate_password_hash(value, method="scrypt")
+    def check_password(self, value): return check_password_hash(self.password_hash, value)
+
+class Connection(DB.Model):
+    __tablename__ = "vd2_connections"
+    id = DB.Column(DB.Integer, primary_key=True)
+    user_id = DB.Column(DB.Integer, DB.ForeignKey("vd2_users.id"), unique=True, nullable=False)
+    phone_masked = DB.Column(DB.String(40))
+    session_encrypted = DB.Column(DB.Text)
+    status = DB.Column(DB.String(24), default="disconnected")
+    connected_at = DB.Column(DB.DateTime(timezone=True))
+
+class Chat(DB.Model):
+    __tablename__ = "vd2_chats"
+    id = DB.Column(DB.Integer, primary_key=True)
+    connection_id = DB.Column(DB.Integer, DB.ForeignKey("vd2_connections.id"), nullable=False)
+    tg_id = DB.Column(DB.BigInteger, nullable=False)
+    title = DB.Column(DB.String(255), nullable=False)
+    kind = DB.Column(DB.String(30), nullable=False)
+    access = DB.Column(DB.String(24), nullable=False)
+    selected = DB.Column(DB.Boolean, default=False)
+    synced_at = DB.Column(DB.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    __table_args__ = (DB.UniqueConstraint("connection_id", "tg_id", name="uq_vd2_chat"),)
+
+class Message(DB.Model):
+    __tablename__ = "vd2_messages"
+    id = DB.Column(DB.Integer, primary_key=True)
+    user_id = DB.Column(DB.Integer, DB.ForeignKey("vd2_users.id"), nullable=False)
+    title = DB.Column(DB.String(160), nullable=False)
+    body = DB.Column(DB.Text, nullable=False)
+    parse_mode = DB.Column(DB.String(20), default="html")
+    created_at = DB.Column(DB.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+class Schedule(DB.Model):
+    __tablename__ = "vd2_schedules"
+    id = DB.Column(DB.Integer, primary_key=True)
+    user_id = DB.Column(DB.Integer, DB.ForeignKey("vd2_users.id"), nullable=False)
+    message_id = DB.Column(DB.Integer, DB.ForeignKey("vd2_messages.id"), nullable=False)
+    interval_seconds = DB.Column(DB.Integer, nullable=False)
+    start_at = DB.Column(DB.DateTime(timezone=True), nullable=False)
+    end_at = DB.Column(DB.DateTime(timezone=True))
+    next_run_at = DB.Column(DB.DateTime(timezone=True), nullable=False)
+    status = DB.Column(DB.String(24), default="active")
+    paused_reason = DB.Column(DB.String(255))
+    message = DB.relationship("Message")
+
+class ScheduleChat(DB.Model):
+    __tablename__ = "vd2_schedule_chats"
+    id = DB.Column(DB.Integer, primary_key=True)
+    schedule_id = DB.Column(DB.Integer, DB.ForeignKey("vd2_schedules.id"), nullable=False)
+    chat_id = DB.Column(DB.Integer, DB.ForeignKey("vd2_chats.id"), nullable=False)
+    __table_args__ = (DB.UniqueConstraint("schedule_id", "chat_id", name="uq_vd2_schedule_chat"),)
+
+class Delivery(DB.Model):
+    __tablename__ = "vd2_deliveries"
+    id = DB.Column(DB.Integer, primary_key=True)
+    schedule_id = DB.Column(DB.Integer, DB.ForeignKey("vd2_schedules.id"))
+    chat_id = DB.Column(DB.Integer, DB.ForeignKey("vd2_chats.id"))
+    message_id = DB.Column(DB.Integer, DB.ForeignKey("vd2_messages.id"))
+    status = DB.Column(DB.String(24), default="queued")
+    error = DB.Column(DB.Text)
+    tg_message_id = DB.Column(DB.BigInteger)
+    idempotency_key = DB.Column(DB.String(128), unique=True, nullable=False)
+    scheduled_for = DB.Column(DB.DateTime(timezone=True), nullable=False)
+    started_at = DB.Column(DB.DateTime(timezone=True))
+    created_at = DB.Column(DB.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    chat = DB.relationship("Chat")
+    message = DB.relationship("Message")
+
+class Audit(DB.Model):
+    __tablename__ = "vd2_audit"
+    id = DB.Column(DB.Integer, primary_key=True)
+    user_id = DB.Column(DB.Integer, DB.ForeignKey("vd2_users.id"))
+    action = DB.Column(DB.String(80), nullable=False)
+    created_at = DB.Column(DB.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+def create_app():
+    app = Flask(__name__)
+    app.config.update(
+        SECRET_KEY=os.getenv("SECRET_KEY", ""),
+        SQLALCHEMY_DATABASE_URI=os.getenv("DATABASE_URL", "sqlite:///vacancy_desk_v2.db").replace("postgres://", "postgresql+psycopg://", 1),
+        SQLALCHEMY_TRACK_MODIFICATIONS=False,
+        SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE", "true").lower()=="true",
+        SESSION_COOKIE_SAMESITE="Lax", TELEGRAM_API_ID=os.getenv("TELEGRAM_API_ID", ""),
+        TELEGRAM_API_HASH=os.getenv("TELEGRAM_API_HASH", ""), SESSION_ENCRYPT_KEY=os.getenv("SESSION_ENCRYPT_KEY", ""),
+        REDIS_URL=os.getenv("REDIS_URL", "redis://localhost:6379/0"), ADMIN_EMAIL=os.getenv("ADMIN_EMAIL", "").lower().strip(),
+        ADMIN_PASSWORD=os.getenv("ADMIN_PASSWORD", ""), DISPATCH_SPACING_SECONDS=int(os.getenv("DISPATCH_SPACING_SECONDS", "3")),
+    )
+    if not app.config["SECRET_KEY"]: raise RuntimeError("SECRET_KEY is not configured")
+    DB.init_app(app); LOGIN.init_app(app); LOGIN.login_view="login"; CSRF.init_app(app); LIMITER.init_app(app)
+    @LOGIN.user_loader
+    def load_user(uid): return DB.session.get(User, int(uid))
+    with app.app_context():
+        DB.create_all()
+        if app.config["ADMIN_EMAIL"] and app.config["ADMIN_PASSWORD"] and not User.query.filter_by(email=app.config["ADMIN_EMAIL"]).first():
+            u=User(email=app.config["ADMIN_EMAIL"]); u.set_password(app.config["ADMIN_PASSWORD"]); DB.session.add(u); DB.session.commit()
+    return app
+
+flask_app = create_app()
+# Compatibility with the current Render command; Blueprint switches to Gunicorn after approval.
+from a2wsgi import WSGIMiddleware
+app = WSGIMiddleware(flask_app)
+
+
+def enc_session(value):
+    secret=flask_app.config["SESSION_ENCRYPT_KEY"]
+    if not secret: raise RuntimeError("SESSION_ENCRYPT_KEY is not configured")
+    return Fernet(urlsafe_b64encode(sha256(secret.encode()).digest())).encrypt(value.encode()).decode()
+def dec_session(value):
+    secret=flask_app.config["SESSION_ENCRYPT_KEY"]
+    if not secret: raise RuntimeError("SESSION_ENCRYPT_KEY is not configured")
+    return Fernet(urlsafe_b64encode(sha256(secret.encode()).digest())).decrypt(value.encode()).decode()
+def tg_client(session=""):
+    if not flask_app.config["TELEGRAM_API_ID"] or not flask_app.config["TELEGRAM_API_HASH"]: raise RuntimeError("Добавь TELEGRAM_API_ID и TELEGRAM_API_HASH в Render Environment.")
+    return TelegramClient(StringSession(session), int(flask_app.config["TELEGRAM_API_ID"]), flask_app.config["TELEGRAM_API_HASH"])
+def local_utc(value):
+    dt=datetime.fromisoformat(value)
+    if dt.tzinfo is None: dt=dt.replace(tzinfo=TZ)
+    return dt.astimezone(timezone.utc)
+def audit(action): DB.session.add(Audit(user_id=current_user.id, action=action))
+
+async def _send_code(uid, phone):
+    client=tg_client(); await client.connect(); sent=await client.send_code_request(phone)
+    PENDING[uid]={"client":client,"phone":phone,"hash":sent.phone_code_hash}
+async def _finish_login(uid, code, password):
+    p=PENDING.get(uid)
+    if not p: raise RuntimeError("Код истёк или не запрашивался. Запроси новый.")
+    c=p["client"]
+    if p.get("twofa"):
+        if not password: return None
+        await c.sign_in(password=password)
+    else:
+        try: await c.sign_in(phone=p["phone"], code=code, phone_code_hash=p["hash"])
+        except SessionPasswordNeededError:
+            p["twofa"]=True
+            if not password: return None
+            await c.sign_in(password=password)
+    if not await c.is_user_authorized(): raise RuntimeError("Telegram не подтвердил авторизацию")
+    result=(c.session.save(),p["phone"]); await c.disconnect(); PENDING.pop(uid,None); return result
+
+async def _sync(connection):
+    c=tg_client(dec_session(connection.session_encrypted)); await c.connect(); me=await c.get_me(); rows=[]
+    try:
+        async for d in c.iter_dialogs():
+            e=d.entity
+            if not isinstance(e,(Channel,TgChat)): continue
+            kind="channel" if isinstance(e,Channel) and getattr(e,"broadcast",False) else ("supergroup" if isinstance(e,Channel) else "group")
+            if getattr(e,"creator",False): allowed=True
+            elif kind=="channel":
+                r=getattr(e,"admin_rights",None); allowed=bool(r and getattr(r,"post_messages",False))
+            else:
+                perm=await c.get_permissions(e,me); allowed=not bool(getattr(perm,"send_messages",False))
+            rows.append((int(d.id),d.name or "Без названия",kind,"can_post" if allowed else "read_only"))
+        return rows
+    finally: await c.disconnect()
+
+async def _send_message(connection, chat, message):
+    c=tg_client(dec_session(connection.session_encrypted)); await c.connect()
+    try:
+        sent=await c.send_message(await c.get_entity(chat.tg_id),message.body,parse_mode=message.parse_mode or None,link_preview=False)
+        return int(sent.id)
+    finally: await c.disconnect()
+
+TEMPLATE = r'''<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VACANCY DESK · {{ title }}</title><style>
+:root{--bg:#0b0e16;--p:#141a28;--p2:#1b2233;--line:#293247;--t:#f4f6fc;--m:#8d98ad;--a:#8278ff;--g:#53d6a6;--r:#ff8195}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:14px Inter,Arial,sans-serif}.layout{display:flex;min-height:100vh}.side{width:230px;background:#101522;border-right:1px solid var(--line);padding:25px 16px;position:fixed;inset:0 auto 0 0}.brand{font-weight:800;letter-spacing:2px;font-size:14px;margin:0 0 42px 8px}.brand b{color:#aaa3ff}.nav{display:grid;gap:6px}.nav a{padding:12px;border-radius:9px;color:#aeb8ca;text-decoration:none}.nav a:hover,.nav a.on{background:#272b48;color:white}.main{margin-left:230px;width:calc(100% - 230px)}header{height:76px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 34px;background:#0f1420}.muted{color:var(--m)}.content{max-width:1300px;padding:32px 34px;margin:auto}h1{font-size:28px;margin:8px 0 9px}h2{font-size:17px;margin:0 0 18px}.eyebrow{font-size:10px;letter-spacing:1.6px;color:#8792aa;font-weight:700}.head{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-bottom:25px}.panel,.stat{background:var(--p);border:1px solid var(--line);border-radius:14px;padding:21px;margin-bottom:16px}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:13px}.stat strong{display:block;font-size:27px;margin:10px 0}.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}.btn{border:0;border-radius:9px;background:var(--a);color:white;padding:11px 15px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}.btn.secondary{background:#293148}.btn.danger{background:#452431;color:#ffacba}.stack{display:grid;gap:13px}.stack label{display:grid;gap:7px;color:#c0c8d7;font-size:12px}input,textarea,select{background:#0d1320;color:white;border:1px solid #303a51;border-radius:8px;padding:11px;width:100%;font:inherit}textarea{min-height:125px;resize:vertical}.row{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);padding:13px 0}.row .grow{flex:1}.small{font-size:11px}.pill{font-size:10px;border-radius:30px;padding:5px 8px;background:#30384b;color:#d1d8e7}.sent{background:#173b32;color:#72e3b7}.failed,.unknown{background:#48242e;color:#ff9eae}.paused{background:#40351e;color:#f4d17d}.flash{padding:11px 13px;background:#1b392f;border:1px solid #2b604c;border-radius:8px;margin-bottom:10px;color:#a0f0ca}.flash.error{background:#43232c;color:#ffb2bd}.empty{padding:25px;text-align:center;color:var(--m)}.chat{display:flex;align-items:center;gap:12px}.chat input{width:17px}.chat small{display:block;color:var(--m);margin-top:4px}.table{width:100%;border-collapse:collapse;font-size:12px}.table td,.table th{padding:12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}.table th{color:var(--m);font-size:10px}.auth{min-height:100vh;display:grid;place-items:center;padding:20px}.auth .panel{width:min(100%,410px);padding:32px}.actions{display:flex;gap:8px}.right{margin-left:auto}.notice{padding:13px 15px;border:1px solid #48406d;background:#1b1a30;border-radius:10px;color:#bcb7e9;margin-top:15px;font-size:12px;line-height:1.6}@media(max-width:850px){.side{width:64px;padding:17px 7px}.brand{font-size:0;margin:0 0 30px}.brand:after{content:'V';font-size:20px}.nav a{font-size:0;text-align:center}.nav a:before{content:'•';font-size:19px}.main{margin-left:64px;width:calc(100% - 64px)}header{padding:0 15px}.content{padding:22px 14px}.grid{grid-template-columns:1fr 1fr}.two{grid-template-columns:1fr}.head{align-items:flex-start;flex-direction:column}}
+</style></head><body>{% if page=='login' %}<div class="auth"><div class="panel"><div class="brand">VACANCY <b>DESK</b></div><div class="eyebrow">PRIVATE WORKSPACE</div><h1>Вход в приложение</h1><p class="muted">Доступ только для владельца.</p><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Email<input type="email" name="email" required></label><label>Пароль<input type="password" name="password" required></label><button class="btn">Войти →</button></form></div></div>{% else %}<div class="layout"><aside class="side"><div class="brand">VACANCY <b>DESK</b></div><nav class="nav">{% for key,label in [('dashboard','Обзор'),('telegram','Telegram'),('chats','Чаты'),('messages','Сообщения'),('schedules','Расписание'),('history','История'),('settings','Настройки')] %}<a class="{{ 'on' if page==key else '' }}" href="{{ url_for(key) }}">{{ label }}</a>{% endfor %}</nav><form method="post" action="{{ url_for('logout') }}" style="position:absolute;bottom:25px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn secondary">Выйти</button></form></aside><main class="main"><header><div><div class="eyebrow">PERSONAL TELEGRAM PUBLISHER</div><b>{{ title }}</b></div><span class="muted small">{{ current_user.email }}</span></header><div class="content">{% endif %}
+{% with fs=get_flashed_messages(with_categories=true) %}{% for cat,msg in fs %}<div class="flash {{ 'error' if cat=='error' else '' }}">{{ msg }}</div>{% endfor %}{% endwith %}
+{% if page=='dashboard' %}<div class="head"><div><div class="eyebrow">OVERVIEW / TODAY</div><h1>Панель публикаций</h1><p class="muted">Управление твоими Telegram-каналами и группами.</p></div><a class="btn" href="{{ url_for('schedules') }}">＋ Новое расписание</a></div><div class="grid"><div class="stat">Доступные чаты<strong>{{ chat_count }}</strong><span class="muted small">с правом публикации</span></div><div class="stat">Активные расписания<strong>{{ active_count }}</strong></div><div class="stat">Telegram<strong>{{ 'ONLINE' if connected else 'OFFLINE' }}</strong></div><div class="stat">Последние записи<strong>{{ log_count }}</strong></div></div><div class="panel"><h2>Быстрый старт</h2><p class="muted">1. Подключи Telegram → 2. Синхронизируй чаты → 3. Создай сообщение → 4. Настрой расписание.</p></div>
+{% elif page=='telegram' %}<div class="head"><div><div class="eyebrow">ACCOUNT CONNECTION</div><h1>Личный Telegram</h1><p class="muted">Код и пароль 2FA вводятся только в этом приложении.</p></div><span class="pill {{ 'sent' if conn and conn.status=='connected' else 'paused' }}">{{ 'Подключён' if conn and conn.status=='connected' else 'Не подключён' }}</span></div><div class="panel" style="max-width:650px">{% if conn and conn.status=='connected' %}<h2>Telegram подключён</h2><p class="muted">{{ conn.phone_masked }}</p><form method="post" onsubmit="return confirm('Отключить Telegram?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn danger" name="action" value="disconnect">Отключить</button></form>{% else %}<h2>Шаг 1. Запросить код</h2><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="send_code"><label>Номер телефона<input name="phone" placeholder="+380XXXXXXXXX" required></label><button class="btn">Запросить код</button></form><hr style="border-color:var(--line);margin:22px 0"><h2>Шаг 2. Подтвердить</h2><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="verify"><label>Код Telegram<input name="code" inputmode="numeric"></label><label>Пароль 2FA (если включён)<input type="password" name="password"></label><button class="btn secondary">Подтвердить вход</button></form>{% endif %}</div><div class="notice">Сессия хранится зашифрованной в PostgreSQL. Не передавай код, 2FA-пароль или сессию. После отключения проверь Telegram → Настройки → Устройства.</div>
+{% elif page=='chats' %}<div class="head"><div><div class="eyebrow">DESTINATIONS</div><h1>Чаты и каналы</h1><p class="muted">Выбирай только места, где у тебя есть право писать.</p></div><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn secondary" name="action" value="sync">↻ Синхронизировать</button></form></div><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="panel"><div class="head"><h2>Список чатов ({{ chats|length }})</h2><button class="btn">Сохранить выбор</button></div>{% for c in chats %}<label class="row chat"><input type="checkbox" name="chat_ids" value="{{ c.id }}" {% if c.selected %}checked{% endif %} {% if c.access!='can_post' %}disabled{% endif %}><span class="grow"><b>{{ c.title }}</b><small>{{ c.kind }} · {{ c.tg_id }}</small></span><span class="pill {{ 'sent' if c.access=='can_post' else 'failed' }}">{{ 'Можно публиковать' if c.access=='can_post' else 'Нет прав' }}</span></label>{% else %}<div class="empty">Нажми «Синхронизировать».</div>{% endfor %}</div></form>
+{% elif page=='messages' %}<div class="head"><div><div class="eyebrow">CONTENT LIBRARY</div><h1>Сообщения</h1></div></div><div class="two"><div class="panel"><h2>Новое сообщение</h2><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Название<input name="title" required maxlength="160"></label><label>Текст<textarea name="body" required maxlength="4000"></textarea></label><label>Формат<select name="parse_mode"><option value="html">HTML</option><option value="md">Markdown</option><option value="">Обычный текст</option></select></label><button class="btn">Сохранить</button></form></div><div class="panel"><h2>Сохранённые сообщения</h2>{% for m in messages %}<div class="row"><div class="grow"><b>{{ m.title }}</b><p class="muted small">{{ m.body[:180] }}</p></div><form method="post" action="{{ url_for('delete_message',mid=m.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn danger">Удалить</button></form></div>{% else %}<div class="empty">Пока пусто.</div>{% endfor %}</div></div>
+{% elif page=='schedules' %}<div class="head"><div><div class="eyebrow">AUTOMATION</div><h1>Расписание</h1></div></div><div class="two"><div class="panel"><h2>Создать расписание</h2>{% if not messages or not chats %}<p class="muted">Нужны сохранённое сообщение и выбранные чаты с правом публикации.</p>{% else %}<form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Сообщение<select name="message_id">{% for m in messages %}<option value="{{ m.id }}">{{ m.title }}</option>{% endfor %}</select></label><label>Интервал<select name="interval"><option value="300">Каждые 5 минут</option><option value="1800">Каждые 30 минут</option><option value="3600">Каждый час</option></select></label><label>Начало (Europe/Kyiv)<input type="datetime-local" name="start_at" required></label><label>Окончание<input type="datetime-local" name="end_at"></label><b class="small">Выбранные чаты</b>{% for c in chats %}<label class="chat"><input type="checkbox" name="chat_ids" value="{{ c.id }}" checked>{{ c.title }}</label>{% endfor %}<button class="btn">Создать расписание</button></form>{% endif %}</div><div class="panel"><h2>Текущие расписания</h2>{% for s in schedules %}<div class="row"><div class="grow"><b>{{ s.message.title }}</b><p class="muted small">Каждые {{ s.interval_seconds//60 }} мин · следующий запуск {{ s.next_run_at|kyivtime }} Kyiv</p>{% if s.paused_reason %}<small style="color:var(--r)">{{ s.paused_reason }}</small>{% endif %}</div><span class="pill {{ s.status }}">{{ s.status }}</span><form method="post" action="{{ url_for('schedule_action',sid=s.id,action='pause' if s.status=='active' else 'resume') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn secondary">{{ 'Пауза' if s.status=='active' else 'Возобновить' }}</button></form></div>{% else %}<div class="empty">Расписаний пока нет.</div>{% endfor %}</div></div><div class="notice">FloodWait приостанавливает все расписания аккаунта. Неопределённый результат не отправляется повторно автоматически.</div>
+{% elif page=='history' %}<div class="head"><div><div class="eyebrow">DELIVERY LOG</div><h1>История публикаций</h1></div><form method="get"><select name="status" onchange="this.form.submit()"><option value="">Все статусы</option>{% for x in ['queued','in_progress','sent','failed','paused','unknown'] %}<option {% if status==x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></form></div><div class="panel"><table class="table"><tr><th>Чат</th><th>Сообщение</th><th>Время</th><th>Статус</th><th>Ошибка</th></tr>{% for l in logs %}<tr><td>{{ l.chat.title if l.chat else '—' }}</td><td>{{ l.message.title if l.message else '—' }}</td><td>{{ l.created_at|kyivtime }}</td><td><span class="pill {{ l.status }}">{{ l.status }}</span></td><td>{{ l.error or '—' }}</td></tr>{% else %}<tr><td colspan="5" class="empty">История пуста.</td></tr>{% endfor %}</table></div>
+{% elif page=='settings' %}<div class="head"><div><div class="eyebrow">SECURITY</div><h1>Настройки</h1></div></div><div class="panel" style="max-width:650px"><h2>Сменить пароль</h2><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Текущий пароль<input type="password" name="old_password" required></label><label>Новый пароль (минимум 12 символов)<input type="password" name="new_password" minlength="12" required></label><button class="btn">Обновить пароль</button></form></div>{% endif %}
+{% if page!='login' %}</div></main></div>{% endif %}</body></html>'''
+
+@flask_app.template_filter("kyivtime")
+def kyivtime(value):
+    if not value: return "—"
+    if value.tzinfo is None: value=value.replace(tzinfo=timezone.utc)
+    return value.astimezone(TZ).strftime("%d.%m.%Y %H:%M")
+
+def page(name,title,**kwargs): return render_template_string(TEMPLATE,page=name,title=title,**kwargs)
+
+@flask_app.get("/healthz")
+@flask_app.get("/health")
+def health():
+    try: DB.session.execute(text("SELECT 1")); return {"status":"ok"}
+    except Exception: return {"status":"degraded"},503
+
+@flask_app.route("/login",methods=["GET","POST"])
+@LIMITER.limit("5 per 15 minutes",methods=["POST"])
+def login():
+    if current_user.is_authenticated: return redirect(url_for("dashboard"))
+    if request.method=="POST":
+        u=User.query.filter_by(email=request.form.get("email","").strip().lower()).first()
+        if u and u.check_password(request.form.get("password","")):
+            u.last_login_at=datetime.now(timezone.utc); DB.session.commit(); login_user(u); return redirect(url_for("dashboard"))
+        flash("Неверный email или пароль.","error")
+    return page("login","Вход")
+
+@flask_app.post("/logout")
+@login_required
+def logout(): logout_user(); return redirect(url_for("login"))
+
+@flask_app.get("/")
+@flask_app.get("/dashboard")
+@login_required
+def dashboard():
+    conn=Connection.query.filter_by(user_id=current_user.id).first()
+    return page("dashboard","Обзор",chat_count=Chat.query.join(Connection).filter(Connection.user_id==current_user.id,Chat.access=="can_post").count(),active_count=Schedule.query.filter_by(user_id=current_user.id,status="active").count(),connected=bool(conn and conn.status=="connected"),log_count=Delivery.query.count())
+
+@flask_app.route("/telegram",methods=["GET","POST"])
+@login_required
+def telegram():
+    conn=Connection.query.filter_by(user_id=current_user.id).first()
+    if request.method=="POST":
+        action=request.form.get("action")
+        try:
+            if action=="send_code":
+                old=PENDING.pop(current_user.id,None)
+                if old: asyncio.run(old["client"].disconnect())
+                phone=request.form.get("phone","").strip()
+                if not phone.startswith("+"): raise ValueError("Номер нужен в международном формате +380…")
+                asyncio.run(_send_code(current_user.id,phone)); flash("Код запрошен в Telegram.")
+            elif action=="verify":
+                result=asyncio.run(_finish_login(current_user.id,request.form.get("code",""),request.form.get("password") or None))
+                if not result: flash("Введи облачный пароль 2FA и подтверди вход.")
+                else:
+                    session,phone=result
+                    if not conn: conn=Connection(user_id=current_user.id); DB.session.add(conn)
+                    conn.phone_masked=phone[:3]+"••••"+phone[-2:]; conn.session_encrypted=enc_session(session); conn.status="connected"; conn.connected_at=datetime.now(timezone.utc); DB.session.commit(); flash("Личный Telegram подключён.")
+            elif action=="disconnect" and conn:
+                try:
+                    async def revoke():
+                        c=tg_client(dec_session(conn.session_encrypted)); await c.connect(); await c.log_out(); await c.disconnect()
+                    asyncio.run(revoke())
+                except Exception: pass
+                conn.session_encrypted=None; conn.status="disconnected"; DB.session.commit(); flash("Локальная сессия удалена. Проверь отзыв в Telegram → Устройства.")
+        except Exception as e: flash("Ошибка Telegram: "+str(e)[:220],"error")
+    return page("telegram","Telegram",conn=conn)
+
+@flask_app.route("/chats",methods=["GET","POST"])
+@login_required
+def chats():
+    conn=Connection.query.filter_by(user_id=current_user.id,status="connected").first()
+    if not conn: flash("Сначала подключи Telegram.","error"); return redirect(url_for("telegram"))
+    if request.method=="POST":
+        if request.form.get("action")=="sync":
+            try:
+                for tg_id,title,kind,access in asyncio.run(_sync(conn)):
+                    c=Chat.query.filter_by(connection_id=conn.id,tg_id=tg_id).first()
+                    if not c: c=Chat(connection_id=conn.id,tg_id=tg_id,title=title,kind=kind,access=access); DB.session.add(c)
+                    c.title=title;c.kind=kind;c.access=access;c.synced_at=datetime.now(timezone.utc)
+                    if access!="can_post":c.selected=False
+                DB.session.commit(); flash("Список чатов обновлён.")
+            except Exception as e: DB.session.rollback(); flash("Ошибка синхронизации: "+str(e)[:180],"error")
+        else:
+            ids={int(x) for x in request.form.getlist("chat_ids") if x.isdigit()}
+            for c in Chat.query.filter_by(connection_id=conn.id).all(): c.selected=(c.id in ids and c.access=="can_post")
+            DB.session.commit(); flash("Выбор сохранён.")
+    return page("chats","Чаты",chats=Chat.query.filter_by(connection_id=conn.id).order_by(Chat.title).all())
+
+@flask_app.route("/messages",methods=["GET","POST"])
+@login_required
+def messages():
+    if request.method=="POST":
+        title=request.form.get("title","").strip(); body=request.form.get("body","").strip()
+        if not title or not body or len(body)>4000: flash("Заполни название и текст (до 4000 символов).","error")
+        else: DB.session.add(Message(user_id=current_user.id,title=title[:160],body=body,parse_mode=request.form.get("parse_mode","html")));DB.session.commit();flash("Сообщение сохранено.")
+    return page("messages","Сообщения",messages=Message.query.filter_by(user_id=current_user.id).order_by(Message.created_at.desc()).all())
+
+@flask_app.post("/messages/<int:mid>/delete")
+@login_required
+def delete_message(mid):
+    m=Message.query.filter_by(id=mid,user_id=current_user.id).first_or_404()
+    if Schedule.query.filter_by(message_id=m.id).first(): flash("Сообщение используется расписанием.","error")
+    else: DB.session.delete(m);DB.session.commit();flash("Сообщение удалено.")
+    return redirect(url_for("messages"))
+
+@flask_app.route("/schedules",methods=["GET","POST"])
+@login_required
+def schedules():
+    conn=Connection.query.filter_by(user_id=current_user.id,status="connected").first()
+    chats=Chat.query.filter_by(connection_id=conn.id,access="can_post",selected=True).all() if conn else []
+    messages=Message.query.filter_by(user_id=current_user.id).all()
+    if request.method=="POST":
+        try:
+            mid=int(request.form["message_id"]); interval=int(request.form["interval"]); ids={int(x) for x in request.form.getlist("chat_ids") if x.isdigit()}
+            start=local_utc(request.form["start_at"]); end=local_utc(request.form["end_at"]) if request.form.get("end_at") else None
+            m=Message.query.filter_by(id=mid,user_id=current_user.id).first_or_404()
+            if interval not in (300,1800,3600) or not ids or not ids.issubset({c.id for c in chats}) or (end and end<=start): raise ValueError("Проверь интервал, чаты и время.")
+            s=Schedule(user_id=current_user.id,message_id=m.id,interval_seconds=interval,start_at=start,end_at=end,next_run_at=start,status="active");DB.session.add(s);DB.session.flush()
+            for cid in ids: DB.session.add(ScheduleChat(schedule_id=s.id,chat_id=cid))
+            DB.session.commit();flash("Расписание создано.")
+        except Exception as e: DB.session.rollback();flash("Не удалось создать расписание: "+str(e)[:180],"error")
+    return page("schedules","Расписание",schedules=Schedule.query.filter_by(user_id=current_user.id).order_by(Schedule.id.desc()).all(),messages=messages,chats=chats)
+
+@flask_app.post("/schedules/<int:sid>/<action>")
+@login_required
+def schedule_action(sid,action):
+    s=Schedule.query.filter_by(id=sid,user_id=current_user.id).first_or_404()
+    if action=="pause":s.status="paused";s.paused_reason="Остановлено владельцем"
+    elif action=="resume":s.status="active";s.paused_reason=None;s.next_run_at=max(s.next_run_at,datetime.now(timezone.utc))
+    else:abort(404)
+    DB.session.commit();return redirect(url_for("schedules"))
+
+@flask_app.get("/history")
+@login_required
+def history():
+    status=request.args.get("status","");q=Delivery.query.join(Schedule,Delivery.schedule_id==Schedule.id,isouter=True).filter((Schedule.user_id==current_user.id)|(Delivery.schedule_id.is_(None)))
+    if status:q=q.filter(Delivery.status==status)
+    return page("history","История",logs=q.order_by(Delivery.created_at.desc()).limit(250).all(),status=status)
+
+@flask_app.route("/settings",methods=["GET","POST"])
+@login_required
+def settings():
+    if request.method=="POST":
+        if not current_user.check_password(request.form.get("old_password","")):flash("Текущий пароль неверен.","error")
+        elif len(request.form.get("new_password",""))<12:flash("Новый пароль должен быть не короче 12 символов.","error")
+        else:current_user.set_password(request.form["new_password"]);DB.session.commit();flash("Пароль изменён.")
+    return page("settings","Настройки")
+
+
+def dispatch_one(log_id):
+    with flask_app.app_context():
+        log=DB.session.get(Delivery,log_id)
+        if not log or log.status!="queued":return
+        log.status="in_progress";log.started_at=datetime.now(timezone.utc);DB.session.commit()
+        s=DB.session.get(Schedule,log.schedule_id);c=DB.session.get(Chat,log.chat_id);m=DB.session.get(Message,log.message_id)
+        try:
+            if not s or s.status!="active" or not c or c.access!="can_post" or not m:raise RuntimeError("Расписание или право публикации недоступно")
+            conn=DB.session.get(Connection,c.connection_id)
+            if not conn or conn.status!="connected":raise RuntimeError("Telegram отключён")
+            log.tg_message_id=asyncio.run(_send_message(conn,c,m));log.status="sent";log.error=None
+        except FloodWaitError as e:
+            secs=int(e.seconds);log.status="paused";log.error=f"FloodWait: {secs} секунд. Автоповторы отключены."
+            for x in Schedule.query.filter_by(user_id=s.user_id,status="active").all():
+                linked=ScheduleChat.query.filter_by(schedule_id=x.id).all()
+                if any((DB.session.get(Chat,l.chat_id) and DB.session.get(Chat,l.chat_id).connection_id==c.connection_id) for l in linked):x.status="paused";x.paused_reason=f"FloodWait: {secs} секунд — проверь Telegram перед ручным запуском"
+        except Exception as e:
+            log.status="unknown" if any(x in str(e).lower() for x in ("timeout","connection")) else "failed";log.error=str(e)[:900]
+        finally:
+            DB.session.commit();sleep(max(0,flask_app.config["DISPATCH_SPACING_SECONDS"]))
+
+if __name__ == "__main__":
+    flask_app.run(host="0.0.0.0",port=int(os.getenv("PORT","5000")))
