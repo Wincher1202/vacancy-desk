@@ -222,6 +222,27 @@ def chat_import():
             return redirect(url_for("chat_import"))
     return impl.page("chat_import", "Импорт / папка", matches=matches, skipped=skipped, pasted=pasted)
 
+# Apply the same stricter ownership/admin checks to the existing chat sync and
+# delivery pipeline, not just to the import page.
+async def _sync_authorized(connection):
+    return [row[:4] for row in await _strict_sync(connection)]
+
+async def _send_message_authorized(connection, chat, message):
+    client = impl.tg_client(impl.dec_session(connection.session_encrypted))
+    await client.connect()
+    try:
+        entity = await client.get_entity(chat.tg_id)
+        me = await client.get_me()
+        if not await _can_publish(client, entity, me):
+            raise RuntimeError("Публикация остановлена: нет подтверждённых прав администратора/владельца.")
+        sent = await client.send_message(entity, message.body, parse_mode=message.parse_mode or None, link_preview=False)
+        return int(sent.id)
+    finally:
+        await client.disconnect()
+
+impl._sync = _sync_authorized
+impl._send_message = _send_message_authorized
+
 # Repair an existing admin row whose stored password hash predates the current Render
 # ADMIN_PASSWORD setting. The configured secret is never exposed to the page or logs.
 def _login_with_env_password_recovery():
