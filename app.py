@@ -40,8 +40,11 @@ asyncio.run = _persistent_asyncio_run
 asyncio.set_event_loop(_TELEGRAM_LOOP)
 
 _bundle = os.path.join(os.path.dirname(__file__), "source.tar.gz")
-with tarfile.open(_bundle, "r:gz") as _tar:
-    _tar.extractall(path=os.path.dirname(__file__))
+# Expanded source files in the repository take precedence over the legacy archive.
+# Keep the archive as a fallback for older deployments only.
+if not os.path.isfile(os.path.join(os.path.dirname(__file__), "_vd2_impl.py")):
+    with tarfile.open(_bundle, "r:gz") as _tar:
+        _tar.extractall(path=os.path.dirname(__file__))
 
 from _vd2_impl import *
 
