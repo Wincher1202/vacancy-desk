@@ -50,3 +50,6 @@ from _vd2_impl import *
 
 # Register permission-aware chat sync, publishing checks and owner login recovery.
 import vd_features  # noqa: F401
+
+# Run scheduled Telegram deliveries inside the existing free web service.
+import vd_inline_scheduler  # noqa: F401
