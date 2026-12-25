@@ -323,6 +323,158 @@ textarea{min-height:130px}
   *,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
 
+
+/* PREMIUM REDESIGN — desktop + mobile */
+:root{
+ --bg:#080d18;--surface:#101827;--surface-2:#141f31;--surface-3:#19263a;
+ --line:rgba(170,190,220,.12);--text:#f4f7fc;--muted:#8f9db2;
+ --ice:#a5b4fc;--mint:#75e0c0;--shadow:0 18px 55px rgba(0,0,0,.24);
+ --radius:20px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{background:#080d18;background-image:radial-gradient(ellipse at 75% -10%,rgba(99,102,241,.13),transparent 38%),radial-gradient(ellipse at 0% 40%,rgba(45,212,191,.055),transparent 32%);background-attachment:fixed;color:var(--text);font-size:14px}
+body:before{display:none}
+#snowfall{display:none}
+.layout{max-width:1600px;margin:0 auto}
+.side{width:250px;padding:28px 18px;background:rgba(10,16,29,.94);border-right:1px solid var(--line);box-shadow:none}
+.brand{font-size:16px;letter-spacing:2px;margin:0 0 46px 10px}
+.brand b{color:#a5b4fc;text-shadow:none}
+.nav{gap:6px}
+.nav a{min-height:46px;padding:12px 14px;border-radius:13px;color:#a5b1c4;font-size:13px;font-weight:600}
+.nav a:before{width:6px;height:6px;background:#53627a;box-shadow:none}
+.nav a.on{background:linear-gradient(100deg,rgba(129,140,248,.17),rgba(129,140,248,.055));border-color:rgba(165,180,252,.16);color:#fff;box-shadow:inset 3px 0 #a5b4fc}
+.nav a.on:before{background:#a5b4fc;box-shadow:0 0 12px rgba(165,180,252,.7)}
+.side form{bottom:22px!important;left:18px;right:18px}
+.side form button{width:100%}
+.main{margin-left:250px;width:calc(100% - 250px)}
+header{height:72px;padding:0 42px;background:rgba(8,13,24,.84);border-bottom:1px solid var(--line)}
+header .eyebrow{color:#8e9bb2}
+header b{font-size:13px;letter-spacing:.2px}
+.content{max-width:1260px;padding:38px 42px 70px}
+.eyebrow{color:#a5b4fc;font-size:10px;letter-spacing:1.7px}
+h1{font-size:34px;letter-spacing:-1.2px;line-height:1.12;margin:9px 0 10px}
+h2{font-size:16px;font-weight:750;letter-spacing:-.2px}
+.muted{color:var(--muted)}
+.panel,.stat{background:linear-gradient(145deg,rgba(19,29,46,.96),rgba(14,23,38,.96));border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);backdrop-filter:blur(14px)}
+.panel{padding:26px;margin-bottom:18px}
+.stat{padding:22px;min-height:135px}
+.stat strong{font-size:32px;letter-spacing:-1px}
+.grid{gap:16px}
+.two{gap:18px}
+.btn{background:linear-gradient(120deg,#a5b4fc,#818cf8);color:#111827;border:0;border-radius:12px;min-height:44px;padding:12px 18px;font-size:12px;font-weight:800;box-shadow:0 7px 22px rgba(129,140,248,.17)}
+.btn:hover{filter:brightness(1.08);transform:translateY(-1px);box-shadow:0 10px 28px rgba(129,140,248,.24)}
+.btn.secondary{background:rgba(148,163,184,.09);border:1px solid var(--line);color:#dce5f3;box-shadow:none}
+.btn.danger{background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.18);color:#fda4af;box-shadow:none}
+input,textarea,select{background:#0b1322;border:1px solid rgba(170,190,220,.16);border-radius:12px;color:#f4f7fc;min-height:46px;padding:12px 14px}
+input:focus,textarea:focus,select:focus{border-color:rgba(165,180,252,.65);box-shadow:0 0 0 3px rgba(129,140,248,.12)}
+textarea{line-height:1.65}
+.stack{gap:15px}
+.stack label{color:#c7d1e0;font-size:12px}
+.row{border-color:var(--line);padding:15px 4px}
+.pill{border:1px solid var(--line);background:rgba(148,163,184,.09);color:#cbd5e1;padding:6px 10px;font-size:10px}
+.sent{background:rgba(52,211,153,.1);color:#6ee7b7;border-color:rgba(52,211,153,.16)}
+.failed,.unknown{background:rgba(251,113,133,.1);color:#fda4af}
+.paused{background:rgba(251,191,36,.1);color:#fcd34d}
+.notice{background:rgba(129,140,248,.07);border:1px solid rgba(165,180,252,.14);border-radius:14px;color:#b9c5d8;padding:15px 17px}
+.flash{border-radius:13px}
+.table-wrap{border:1px solid var(--line);border-radius:14px}
+.table{font-size:12px}
+.table td,.table th{border-color:var(--line);padding:14px}
+.table th{color:#8e9bb2}
+.schedule-table td{padding:15px 12px}
+.message-preview{background:#0b1322;border-color:var(--line);border-radius:12px}
+.auth{background:radial-gradient(ellipse at 50% 0%,rgba(129,140,248,.14),transparent 48%),#080d18}
+.auth .panel{border-radius:24px;padding:36px}
+@media(max-width:1050px){
+ .content{padding:30px 25px 55px}
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:700px){
+ html,body{width:100%;min-width:320px;background:#080d18;background-attachment:scroll}
+ body{padding-bottom:0}
+ .layout{display:flex;flex-direction:column;min-height:100dvh}
+ .side{position:sticky;top:0;inset:auto;width:100%;height:58px;min-height:58px;padding:0 15px;display:flex;align-items:center;justify-content:space-between;gap:12px;border:0;border-bottom:1px solid var(--line);background:rgba(8,13,24,.97);backdrop-filter:blur(18px);z-index:60}
+ .brand{font-size:13px;letter-spacing:1.7px;margin:0;white-space:nowrap}
+ .side .nav{position:static;display:flex;flex:1;align-items:center;justify-content:flex-end;gap:5px;overflow:visible}
+ .side .nav a{display:none}
+ .side .nav a.on{display:flex;min-height:34px;padding:8px 11px;font-size:11px;border-radius:10px;box-shadow:none;white-space:nowrap}
+ .side .nav a.on:before{display:none}
+ .side form{position:static!important;inset:auto!important;margin:0;flex:0 0 auto}
+ .side form button{width:auto;min-height:34px;padding:7px 10px;font-size:10px}
+ .main{width:100%;margin:0;min-width:0}
+ header{height:54px;padding:0 15px;position:relative;top:auto}
+ header .eyebrow{font-size:8px;letter-spacing:1.1px}
+ header b{font-size:12px}
+ header>span{font-size:10px;max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .content{width:100%;max-width:none;padding:20px 14px 38px;margin:0}
+ .head{display:flex;flex-direction:column;align-items:stretch;gap:14px;margin-bottom:18px}
+ .head>div{min-width:0}
+ h1{font-size:27px;line-height:1.12;letter-spacing:-.8px;margin:7px 0 8px}
+ h2{font-size:15px;margin-bottom:12px}
+ .head p{font-size:12px;line-height:1.55;margin:0}
+ .head>.btn,.head>form,.head>.actions{width:100%}
+ .head>.btn{justify-content:center}
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .stat{padding:15px;min-height:112px;border-radius:16px;margin:0}
+ .stat strong{font-size:25px;margin:12px 0 7px}
+ .stat .small{font-size:10px;line-height:1.4}
+ .panel{padding:17px;border-radius:17px;margin-bottom:13px}
+ .two{grid-template-columns:1fr;gap:12px}
+ .btn{min-height:44px;padding:11px 13px;font-size:12px}
+ .actions{display:flex;gap:8px;flex-wrap:wrap}
+ .actions .btn{flex:1 1 auto}
+ .stack{gap:13px}
+ .stack label{font-size:12px;gap:7px}
+ input,textarea,select{width:100%;min-height:46px;padding:12px;font-size:16px;border-radius:12px}
+ textarea{min-height:125px}
+ .row{gap:10px;padding:13px 1px}
+ .row .grow{overflow-wrap:anywhere}
+ .chat .pill{white-space:normal;text-align:center;max-width:116px}
+ .notice{font-size:11px;line-height:1.55;padding:13px}
+ .flash{font-size:12px;padding:12px}
+ .table-wrap{overflow:visible;border:0;border-radius:0}
+ .schedule-create,.schedule-list{display:block;min-width:0;width:100%}
+ .schedule-create thead,.schedule-list thead{display:none}
+ .schedule-create tbody,.schedule-create tr,.schedule-list tbody,.schedule-list tr{display:block;width:100%}
+ .schedule-create tr,.schedule-list tr{margin:0 0 11px;padding:13px;border:1px solid var(--line);border-radius:15px;background:linear-gradient(145deg,#111b2b,#0d1625)}
+ .schedule-create td,.schedule-list td{display:block;width:100%;padding:8px 1px;border:0;white-space:normal;overflow-wrap:anywhere}
+ .schedule-create td:before,.schedule-list td:before{display:block;color:#8190a8;font-size:9px;font-weight:800;letter-spacing:1px;margin-bottom:7px}
+ .schedule-create td:nth-child(1):before{content:"ЧАТ"}
+ .schedule-create td:nth-child(2):before{content:"ИНТЕРВАЛ · МИНУТЫ"}
+ .schedule-create td:nth-child(3):before{content:"ПЕРВЫЙ ЗАПУСК · КИЕВ"}
+ .schedule-create td input[type=number],.schedule-create td input[type=datetime-local]{width:100%;min-width:0;max-width:none}
+ .schedule-create td .chat{align-items:center}
+ .schedule-list td:nth-child(1):before{content:"ЧАТ"}
+ .schedule-list td:nth-child(2):before{content:"ТЕКСТ ПУБЛИКАЦИИ"}
+ .schedule-list td:nth-child(3):before{content:"ИНТЕРВАЛ"}
+ .schedule-list td:nth-child(4):before{content:"СЛЕДУЮЩИЙ ЗАПУСК"}
+ .schedule-list td:nth-child(5):before{content:"СТАТУС"}
+ .schedule-list td:nth-child(6):before{content:"ДЕЙСТВИЯ"}
+ .schedule-list .actions{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+ .schedule-list .actions form{min-width:0}
+ .schedule-list .actions .btn{width:100%;padding:9px 6px;font-size:11px}
+ .message-details summary{width:100%;max-width:100%;justify-content:center}
+ .message-preview{max-width:100%;max-height:180px;font-size:11px}
+ .table:not(.schedule-table){display:block;overflow-x:auto;white-space:nowrap}
+ .auth{padding:16px;min-height:100dvh}
+ .auth .panel{width:100%;padding:23px;border-radius:20px}
+ .empty{padding:22px 10px;font-size:12px}
+}
+@media(max-width:370px){
+ .content{padding-left:10px;padding-right:10px}
+ .side{padding:0 10px}
+ .brand{font-size:11px}
+ .side .nav a.on{padding:7px 8px}
+ .side form button{padding:6px 8px}
+ .grid{gap:8px}
+ .stat{padding:12px;min-height:105px}
+ .stat strong{font-size:22px}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*:before,*:after{scroll-behavior:auto!important;animation:none!important;transition:none!important}
+}
+
 </style></head><body><canvas id="snowfall" aria-hidden="true"></canvas>{% if page=='login' %}<div class="auth"><div class="panel"><div class="brand">VACANCY <b>DESK</b></div><div class="eyebrow">PRIVATE WORKSPACE</div><h1>Вход в приложение</h1><p class="muted">Доступ только для владельца.</p><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Email<input type="email" name="email" required></label><label>Пароль<input type="password" name="password" required></label><button class="btn">Войти →</button></form></div></div>{% else %}<div class="layout"><aside class="side"><div class="brand">VACANCY <b>DESK</b></div><nav class="nav">{% for key,label in [('dashboard','Обзор'),('telegram','Telegram'),('chats','Чаты'),('send','Отправка'),('schedules','Автопубликации'),('history','История'),('settings','Настройки')] %}<a class="{{ 'on' if page==key else '' }}" href="{{ url_for(key) }}">{{ label }}</a>{% endfor %}</nav><form method="post" action="{{ url_for('logout') }}" style="position:absolute;bottom:25px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn secondary">Выйти</button></form></aside><main class="main"><header><div><div class="eyebrow">PERSONAL TELEGRAM PUBLISHER</div><b>{{ title }}</b></div><span class="muted small">{{ current_user.email }}</span></header><div class="content">{% endif %}
 {% with fs=get_flashed_messages(with_categories=true) %}{% for cat,msg in fs %}<div class="flash {{ 'error' if cat=='error' else '' }}">{{ msg }}</div>{% endfor %}{% endwith %}
 {% if page=='dashboard' %}<div class="head"><div><div class="eyebrow">OVERVIEW / TODAY</div><h1>Панель публикаций</h1><p class="muted">Управление твоими Telegram-каналами и группами.</p></div><a class="btn" href="{{ url_for('schedules') }}">＋ Новое расписание</a></div><div class="grid"><div class="stat">Доступные чаты<strong>{{ chat_count }}</strong><span class="muted small">с правом публикации</span></div><div class="stat">Активные расписания<strong>{{ active_count }}</strong></div><div class="stat">Telegram<strong>{{ 'ONLINE' if connected else 'OFFLINE' }}</strong></div><div class="stat">Последние записи<strong>{{ log_count }}</strong></div></div><div class="panel"><h2>Быстрый старт</h2><p class="muted">1. Подключи Telegram → 2. Синхронизируй чаты → 3. Создай автопубликацию → 4. Выбери чаты и время.</p></div>
