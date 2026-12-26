@@ -506,13 +506,13 @@ textarea{line-height:1.65}
       <tr>
         <td><label class="chat"><input type="checkbox" name="chat_ids" value="{{ c.id }}" {% if c.id in occupied_chat_ids %}checked disabled{% endif %}><span><b>{{ c.title }}</b><small>{{ c.kind }} · доступ разрешён</small></span>{% if c.id in occupied_chat_ids %}<span class="pill paused">Уже в расписании</span>{% else %}<span class="pill sent">Свободен</span>{% endif %}</label></td>
         <td>
-          <input type="number" name="interval_{{ c.id }}" min="0" max="10080" step="1" value="5" list="interval-hints-{{ c.id }}" inputmode="numeric" aria-label="Интервал публикации в минутах для {{ c.title }}" required>
+          <input type="number" name="interval_{{ c.id }}" min="0" max="10080" step="1" value="5" list="interval-hints-{{ c.id }}" inputmode="numeric" aria-label="Интервал публикации в минутах для {{ c.title }}" {% if c.id in occupied_chat_ids %}disabled{% endif %} required>
           <datalist id="interval-hints-{{ c.id }}">
             <option value="0" label="Один раз"></option><option value="1" label="1 минута"></option><option value="5" label="5 минут"></option><option value="10" label="10 минут"></option><option value="20" label="20 минут"></option><option value="30" label="30 минут"></option><option value="40" label="40 минут"></option><option value="50" label="50 минут"></option><option value="60" label="1 час"></option><option value="90" label="1 ч 30 мин"></option><option value="120" label="2 часа"></option><option value="180" label="3 часа"></option><option value="240" label="4 часа"></option><option value="360" label="6 часов"></option><option value="720" label="12 часов"></option><option value="1440" label="1 сутки"></option>
           </datalist>
           <small class="muted">Минуты · подсказки: 1, 5, 10, 20, 30, 40, 50, 60. 0 — один раз.</small>
         </td>
-        <td><input type="datetime-local" name="start_{{ c.id }}" aria-label="Время первого запуска для {{ c.title }}"><small class="muted">Пусто — начать сразу</small></td>
+        <td><input type="datetime-local" name="start_{{ c.id }}" aria-label="Время первого запуска для {{ c.title }}" {% if c.id in occupied_chat_ids %}disabled{% endif %}><small class="muted">Пусто — начать сразу</small></td>
       </tr>
       {% endfor %}
       </tbody>
@@ -703,11 +703,15 @@ def schedules():
     chats=Chat.query.filter_by(connection_id=conn.id,access="can_post").order_by(Chat.title).all() if conn else []
     rows=Schedule.query.filter_by(user_id=current_user.id).order_by(Schedule.id.desc()).all()
     # Active and paused campaigns reserve their chat; completed campaigns release it.
-    occupied_chat_ids={
-        link.chat_id
-        for schedule in rows if schedule.status in ("active","paused")
-        for link in schedule.chat_links
-    }
+    occupied_chat_ids=set()
+    for schedule in rows:
+        reserved = schedule.status in ("active","paused")
+        if not reserved:
+            reserved = Delivery.query.filter_by(schedule_id=schedule.id).filter(
+                Delivery.status.in_(("queued","in_progress"))
+            ).first() is not None
+        if reserved:
+            occupied_chat_ids.update(link.chat_id for link in schedule.chat_links)
     if request.method=="POST":
         try:
             body=request.form.get("message_body","").strip()
