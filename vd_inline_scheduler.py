@@ -171,6 +171,22 @@ def process_due_deliveries():
         for row in candidates:
             if row.chat_id in selected_chat_ids:
                 continue
+            # Enforce the selected chat's own interval from its previous
+            # successful delivery, even if legacy data contains duplicate schedules.
+            schedule = DB.session.get(Schedule, row.schedule_id)
+            if schedule and schedule.interval_seconds > 0:
+                last_sent = (
+                    Delivery.query.filter_by(chat_id=row.chat_id, status="sent")
+                    .filter(Delivery.started_at.isnot(None))
+                    .order_by(Delivery.started_at.desc())
+                    .first()
+                )
+                if last_sent and last_sent.started_at:
+                    last_sent_at = last_sent.started_at
+                    if last_sent_at.tzinfo is None:
+                        last_sent_at = last_sent_at.replace(tzinfo=timezone.utc)
+                    if last_sent_at + timedelta(seconds=schedule.interval_seconds) > now:
+                        continue
             queued.append(row)
             selected_chat_ids.add(row.chat_id)
 
