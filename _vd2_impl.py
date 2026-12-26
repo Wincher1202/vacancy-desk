@@ -497,15 +497,16 @@ textarea{line-height:1.65}
     <label>Форматирование
       <select name="parse_mode"><option value="html">HTML</option><option value="md">Markdown</option><option value="">Обычный текст</option></select>
     </label>
-    <div class="head" style="margin:8px 0 0"><div><h2 style="margin:0">Расписание для каждого чата</h2><p class="muted small">У каждого чата свой интервал и своё время старта.</p></div><div class="actions"><button type="button" class="btn secondary" onclick="toggleChecks('chat_ids',true)">Выбрать все</button><button type="button" class="btn secondary" onclick="toggleChecks('chat_ids',false)">Снять все</button></div></div>
-    <div class="table-wrap"><table class="table schedule-table schedule-create">
+    <div class="head" style="margin:8px 0 0"><div><h2 style="margin:0">Чаты для автопубликации</h2><p class="muted small">Все синхронизированные чаты с правом публикации. У каждого — собственный интервал и время старта.</p></div><div class="actions"><button type="button" class="btn secondary" onclick="toggleChecks('chat_ids',true)">Выбрать свободные</button><button type="button" class="btn secondary" onclick="toggleChecks('chat_ids',false)">Снять выбор</button></div></div>
+    <div class="notice" style="margin-top:0">Интервал по умолчанию — <b>5 минут</b>. Уже занятые активными или приостановленными расписаниями чаты отмечены галочкой и недоступны для повторного добавления.</div>
+  <div class="table-wrap"><table class="table schedule-table schedule-create">
       <thead><tr><th>Выбрать чат</th><th>Интервал</th><th>Первый запуск (Киев)</th></tr></thead>
       <tbody>
       {% for c in chats %}
       <tr>
-        <td><label class="chat"><input type="checkbox" name="chat_ids" value="{{ c.id }}"><span><b>{{ c.title }}</b><small>{{ c.kind }} · доступ разрешён</small></span></label></td>
+        <td><label class="chat"><input type="checkbox" name="chat_ids" value="{{ c.id }}" {% if c.id in occupied_chat_ids %}checked disabled{% endif %}><span><b>{{ c.title }}</b><small>{{ c.kind }} · доступ разрешён</small></span>{% if c.id in occupied_chat_ids %}<span class="pill paused">Уже в расписании</span>{% else %}<span class="pill sent">Свободен</span>{% endif %}</label></td>
         <td>
-          <input type="number" name="interval_{{ c.id }}" min="0" max="10080" step="1" value="30" list="interval-hints-{{ c.id }}" inputmode="numeric" aria-label="Интервал публикации в минутах для {{ c.title }}" required>
+          <input type="number" name="interval_{{ c.id }}" min="0" max="10080" step="1" value="5" list="interval-hints-{{ c.id }}" inputmode="numeric" aria-label="Интервал публикации в минутах для {{ c.title }}" required>
           <datalist id="interval-hints-{{ c.id }}">
             <option value="0" label="Один раз"></option><option value="1" label="1 минута"></option><option value="5" label="5 минут"></option><option value="10" label="10 минут"></option><option value="20" label="20 минут"></option><option value="30" label="30 минут"></option><option value="40" label="40 минут"></option><option value="50" label="50 минут"></option><option value="60" label="1 час"></option><option value="90" label="1 ч 30 мин"></option><option value="120" label="2 часа"></option><option value="180" label="3 часа"></option><option value="240" label="4 часа"></option><option value="360" label="6 часов"></option><option value="720" label="12 часов"></option><option value="1440" label="1 сутки"></option>
           </datalist>
@@ -516,8 +517,8 @@ textarea{line-height:1.65}
       {% endfor %}
       </tbody>
     </table></div>
-    <div class="notice">Выбирай интервалы для групп и каналов, где публикации согласованы с администрацией и участниками. Не используй расписание для повторяющихся нежелательных объявлений.</div>
-    <button class="btn" {% if not chats %}disabled{% endif %}>Сохранить автопубликации →</button>
+    <div class="notice">У каждого чата отдельное расписание. Разные чаты могут публиковать по своим графикам; один чат нельзя добавить в две действующие кампании. Используй автопубликацию только там, где такие сообщения ожидаемы и разрешены.</div>
+    <button class="btn" {% if not chats or (chats|length == occupied_chat_ids|length) %}disabled{% endif %}>Сохранить автопубликации →</button>
   </form>
   {% endif %}
 </div>
@@ -698,50 +699,35 @@ def messages():
 @login_required
 def schedules():
     conn=Connection.query.filter_by(user_id=current_user.id,status="connected").first()
-    chats=Chat.query.filter_by(connection_id=conn.id,access="can_post",selected=True).order_by(Chat.title).all() if conn else []
-    messages=Message.query.filter_by(user_id=current_user.id).order_by(Message.created_at.desc()).all()
+    # Autopublish includes every synchronized chat with confirmed publishing rights.
+    chats=Chat.query.filter_by(connection_id=conn.id,access="can_post").order_by(Chat.title).all() if conn else []
+    rows=Schedule.query.filter_by(user_id=current_user.id).order_by(Schedule.id.desc()).all()
+    # Active and paused campaigns reserve their chat; completed campaigns release it.
+    occupied_chat_ids={
+        link.chat_id
+        for schedule in rows if schedule.status in ("active","paused")
+        for link in schedule.chat_links
+    }
     if request.method=="POST":
         try:
             body=request.form.get("message_body","").strip()
             ids={int(x) for x in request.form.getlist("chat_ids") if x.isdigit()}
-            allowed={c.id:c for c in chats}
+            allowed={c.id:c for c in chats if c.id not in occupied_chat_ids}
             if not body or len(body)>4000:
                 raise ValueError("Добавь текст публикации (до 4000 символов).")
             if not ids or not ids.issubset(set(allowed)):
-                raise ValueError("Выбери хотя бы один доступный чат.")
+                raise ValueError("Выбери хотя бы один свободный чат. Чаты с действующим расписанием уже заняты.")
             created=0
             now=datetime.now(timezone.utc)
             for cid in sorted(ids):
-                interval_minutes=int(request.form.get("interval_"+str(cid),"30"))
+                interval_minutes=int(request.form.get("interval_"+str(cid),"5"))
                 if interval_minutes < 0 or interval_minutes > 10080:
                     raise ValueError("Интервал должен быть от 0 до 10080 минут.")
                 interval=interval_minutes*60
                 raw_start=request.form.get("start_"+str(cid),"").strip()
                 start=local_utc(raw_start) if raw_start else now
 
-                # Exactly one configuration per chat: remove every older
-                # schedule for this chat (active, paused or completed). Keep
-                # delivery history by detaching its rows before deleting schedule.
-                previous = (
-                    Schedule.query.join(ScheduleChat, ScheduleChat.schedule_id == Schedule.id)
-                    .filter(ScheduleChat.chat_id == cid, Schedule.user_id == current_user.id)
-                    .all()
-                )
-                for old_schedule in previous:
-                    in_flight = Delivery.query.filter_by(
-                        schedule_id=old_schedule.id, status="in_progress"
-                    ).first()
-                    if in_flight:
-                        raise ValueError("Для этой группы ещё выполняется отправка. Подожди завершения и повтори сохранение.")
-                    Delivery.query.filter_by(schedule_id=old_schedule.id, status="queued").update(
-                        {"status": "paused", "error": "Отменено: создано новое расписание для этой группы"},
-                        synchronize_session=False,
-                    )
-                    Delivery.query.filter_by(schedule_id=old_schedule.id).update(
-                        {"schedule_id": None}, synchronize_session=False
-                    )
-                    DB.session.delete(old_schedule)
-
+                # Never silently replace a chat's active or paused campaign.
                 m=Message(user_id=current_user.id,title="Автопубликация",body=body,parse_mode=request.form.get("parse_mode","html"))
                 DB.session.add(m)
                 DB.session.flush()
@@ -751,12 +737,18 @@ def schedules():
                 DB.session.add(ScheduleChat(schedule_id=s.id,chat_id=cid))
                 created+=1
             DB.session.commit()
-            flash(f"Автопубликация сохранена для {created} чатов. История отправок доступна отдельно.")
+            flash(f"Автопубликация создана для {created} чатов. У каждого чата отдельное расписание; история отправок сохранена.")
         except Exception as e:
             DB.session.rollback()
             flash("Не удалось сохранить настройки: "+str(e)[:180],"error")
     rows=Schedule.query.filter_by(user_id=current_user.id).order_by(Schedule.id.desc()).all()
-    return page("schedules","Автопубликации",schedules=rows,chats=chats)
+    occupied_chat_ids={
+        link.chat_id
+        for schedule in rows if schedule.status in ("active","paused")
+        for link in schedule.chat_links
+    }
+    return page("schedules","Автопубликации",schedules=rows,chats=chats,occupied_chat_ids=occupied_chat_ids)
+
 
 @flask_app.post("/schedules/stop-all")
 @login_required
