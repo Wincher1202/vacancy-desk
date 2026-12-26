@@ -483,13 +483,13 @@ textarea{line-height:1.65}
 {% elif page=='send' %}<div class="head"><div><div class="eyebrow">QUICK PUBLISH</div><h1>Новая отправка</h1><p class="muted">Выбери сохранённые чаты, напиши текст и отправь один раз.</p></div></div><div class="panel"><form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Текст сообщения<textarea name="body" required maxlength="4000" placeholder="Вставь текст публикации…"></textarea></label><div class="head"><h2>Куда отправить</h2><div class="actions"><button type="button" class="btn secondary" onclick="toggleChecks('send_chat_ids',true)">Выбрать все</button><button type="button" class="btn secondary" onclick="toggleChecks('send_chat_ids',false)">Снять все</button></div></div>{% for c in chats %}<label class="row chat"><input type="checkbox" name="send_chat_ids" value="{{ c.id }}" checked><span class="grow"><b>{{ c.title }}</b><small>{{ c.kind }}</small></span><span class="pill sent">Можно публиковать</span></label>{% else %}<div class="empty">Нет выбранных чатов. Сначала открой «Чаты» и сохрани выбор.</div>{% endfor %}<button class="btn" {% if not chats %}disabled{% endif %}>Отправить выбранным чатам</button></form></div><div class="notice">Отправляй только в чаты, где у тебя есть разрешение на публикацию и где такие сообщения ожидаемы. За один запуск можно выбрать до 10 чатов; отправка идёт последовательно.</div>
 {% elif page=='schedules' %}
 <div class="head">
-  <div><div class="eyebrow">PUBLICATION CONTROL</div><h1>Автопубликации</h1><p class="muted">Одна группа — одно действующее расписание. Новая настройка заменяет прежнюю.</p></div>
+  <div><div class="eyebrow">PUBLICATION CONTROL</div><h1>Автопубликации</h1><p class="muted">Один чат — одно действующее расписание. Занятые чаты отмечены галочкой и не дублируются.</p></div>
   <form method="post" action="{{ url_for('stop_all_schedules') }}" onsubmit="return confirm('Остановить все активные автопубликации?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn secondary">■ Остановить всё</button></form>
 </div>
 <div class="panel">
   <h2>Создать автопубликацию</h2>
   {% if not chats %}
-    <p class="muted">Подключи Telegram и выбери чаты с разрешением на публикацию в разделе «Чаты».</p>
+    <p class="muted">Подключи Telegram и синхронизируй список чатов в разделе «Чаты».</p>
   {% else %}
   <form method="post" class="stack" id="schedule-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -523,7 +523,7 @@ textarea{line-height:1.65}
   {% endif %}
 </div>
 <div class="panel">
-  <div class="head"><div><h2>Таблица кампаний</h2><p class="muted small">Одна группа — одна настройка. При создании новой старое расписание этой группы удаляется, история остаётся.</p></div><span class="pill">{{ schedules|length }} настроек</span></div>
+  <div class="head"><div><h2>Таблица кампаний</h2><p class="muted small">Активные и приостановленные кампании занимают чат. Чтобы освободить его, останови и удали расписание.</p></div><span class="pill">{{ schedules|length }} настроек</span></div>
   <div class="table-wrap"><table class="table schedule-table schedule-list">
     <thead><tr><th>Чат</th><th>Публикация</th><th>Интервал</th><th>Следующий запуск</th><th>Статус</th><th>Действие</th></tr></thead>
     <tbody>
